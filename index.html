@@ -69,8 +69,8 @@ const money=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2800)}
 
-let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',dc='',gx=null,gd='',cart=[],ck=ckNew(),kv='',kx=null;
-const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['cat','Categorias'],['cli','Clientes'],['pan','Painel'],['ges','Gestão'],['bk','Backup']];
+let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',dc='',gx=null,gd='',cart=[],ck=ckNew(),kv='',kx=null,hg='m';
+const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['cat','Categorias'],['cli','Clientes'],['pan','Painel'],['his','Histórico'],['ges','Gestão'],['bk','Backup']];
 
 /* ---------- câmera ---------- */
 let stream=null,tm=null,zr=null,onCode=null;
@@ -101,7 +101,7 @@ function got(c){closeCam();if(navigator.vibrate)navigator.vibrate(60);if(onCode)
 function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';dc='';gx=null;gd='';kv='';kx=null;render()}
 function render(){
   $('nav').innerHTML=TABS.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}</button>`).join('');
-  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='cli'?viewCli():tab==='pan'?viewPan():tab==='ges'?viewGes():viewBk();
+  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='cli'?viewCli():tab==='pan'?viewPan():tab==='his'?viewHis():tab==='ges'?viewGes():viewBk();
   const n=need().length+overdue().length;$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
   const f=$('q');if(f&&matchMedia('(pointer:fine)').matches)f.focus();
 }
@@ -445,6 +445,66 @@ function cliDetail(id){
   <div class="row"><button class="btn" style="flex:1" data-i="${id}" onclick="kx={id:this.dataset.i};render()">Editar</button>${dl}</div></div></section>
   <section class="card"><h2>Parcelas</h2>${rows}</section>
   <section class="card"><h2>Compras</h2>${buys}</section>`;
+}
+
+/* ---------- histórico e decisão de compra ---------- */
+const MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+function buckets(g){
+  const out=[],d=new Date();
+  for(let i=11;i>=0;i--){
+    let s,e,lab;
+    if(g==='m'){s=new Date(d.getFullYear(),d.getMonth()-i,1);e=new Date(d.getFullYear(),d.getMonth()-i+1,1);lab=MES[s.getMonth()]}
+    else if(g==='w'){s=new Date(d.getFullYear(),d.getMonth(),d.getDate()-((d.getDay()+6)%7)-7*i);e=new Date(s.getFullYear(),s.getMonth(),s.getDate()+7);lab=String(s.getDate()).padStart(2,'0')+'/'+String(s.getMonth()+1).padStart(2,'0')}
+    else{if(i>4)continue;s=new Date(d.getFullYear()-i,0,1);e=new Date(d.getFullYear()-i+1,0,1);lab=String(s.getFullYear())}
+    out.push({lab:lab,s:s.getTime(),e:e.getTime()});
+  }
+  return out;
+}
+function bars(labs,A,B){
+  const W=320,H=150,n=labs.length,mx=Math.max(1,...A,...B),bw=W/n;
+  let s=`<svg viewBox="0 0 ${W} ${H+18}" style="width:100%;height:auto">`;
+  labs.forEach((l,i)=>{
+    const ha=A[i]/mx*H,hb=Math.max(B[i],0)/mx*H,w=bw*0.38,x=i*bw+bw*0.1;
+    s+=`<rect x="${x}" y="${H-ha}" width="${w}" height="${ha}" rx="2" fill="var(--ac)"/><rect x="${x+w+1}" y="${H-hb}" width="${w}" height="${hb}" rx="2" fill="var(--mu)"/><text x="${i*bw+bw/2}" y="${H+13}" font-size="9" text-anchor="middle" fill="var(--mu)">${l}</text>`;
+  });
+  return s+'</svg>';
+}
+function viewHis(){
+  const bk=buckets(hg),all=salesFrom(bk[0].s),A=[],B=[];
+  bk.forEach(b=>{const t=totals(db.m.filter(m=>m.ty==='out'&&m.t>=b.s&&m.t<b.e));A.push(t.rev);B.push(t.lucro)});
+  const mo=Array(12).fill(0);
+  db.m.filter(m=>m.ty==='out').forEach(m=>{mo[new Date(m.t).getMonth()]+=m.q*m.u});
+  const mxm=Math.max(...mo),best=mo.indexOf(mxm);
+  const by={};
+  all.forEach(m=>{const r=by[m.c]||(by[m.c]={q:0,l:0,r:0});r.q+=m.q;r.l+=m.q*(m.u-(m.cu||0));r.r+=m.q*m.u});
+  const nm=c=>db.p[c]?db.p[c].name:c,rk=k=>Object.entries(by).sort((a,b)=>b[1][k]-a[1][k]).slice(0,5);
+  const li=(arr,f)=>arr.map(x=>`<div>${f(x)}</div>`).join('')||'<p class="mu">Sem vendas no período.</p>';
+  const days=Math.max(7,(Date.now()-all.reduce((a,m)=>Math.min(a,m.t),Date.now()))/864e5);
+  const urgent=Object.entries(by).map(([c,r])=>{const p=db.p[c];return p?{p:p,d:p.stock/(r.q/days)}:null}).filter(x=>x&&x.d<15).sort((a,b)=>a.d-b.d).slice(0,6);
+  const d=new Date(),nx=(d.getMonth()+1)%12,ny=d.getFullYear()-1+(d.getMonth()===11?1:0);
+  const ns=new Date(ny,nx,1).getTime(),ne=new Date(ny,nx+1,1).getTime(),em={};
+  db.m.filter(m=>m.ty==='out'&&m.t>=ns&&m.t<ne).forEach(m=>{em[m.c]=(em[m.c]||0)+m.q});
+  const ep=Object.entries(em).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const tx=db.s.tx,fixM=db.f.reduce((a,f)=>a+f.v,0)+db.e.filter(e=>e.r).reduce((a,e)=>a+e.v,0)+(tx.m==='fix'?tx.v:0);
+  const tt=totals(all),mg=(tt.rev>0?tt.lucro/tt.rev:0)-(tx.m==='pct'?tx.v/100:0),be=mg>0?fixM/mg:0;
+  const lw={w:'12 semanas',m:'12 meses',y:'5 anos'}[hg];
+  return `<section class="card"><h2>Histórico de vendas</h2>
+  <div class="row">${[['w','Semanas'],['m','Meses'],['y','Anos']].map(x=>`<button class="btn ${hg===x[0]?'pri':''}" style="flex:1" onclick="hg='${x[0]}';render()">${x[1]}</button>`).join('')}</div>
+  ${bars(bk.map(b=>b.lab),A,B)}
+  <small><span style="color:var(--ac)">■</span> Faturamento <span style="color:var(--mu)">■</span> Lucro bruto (últimas ${lw}). As despesas usam os valores atuais, por isso o resultado completo fica na aba Gestão.</small></section>
+  <section class="card"><h2>Época do ano</h2>${bars(MES,mo,mo.map(()=>0))}
+  <small>${mxm>0?'Melhor mês até agora: '+MES[best]+' ('+money(mxm)+')':'Ainda sem vendas registradas.'}</small></section>
+  <section class="card"><h2>Mais vendidos</h2>${li(rk('q'),x=>esc(nm(x[0]))+' <small>· '+x[1].q+' un.</small>')}
+  <h3>Mais lucrativos</h3>${li(rk('l'),x=>esc(nm(x[0]))+' <small>· '+money(x[1].l)+(x[1].r>0?' · margem '+Math.round(x[1].l/x[1].r*100)+'%':'')+'</small>')}</section>
+  <section class="card"><h2>Onde investir</h2><h3>Vai acabar logo (pelo ritmo de vendas)</h3>
+  ${urgent.map(x=>`<div>${esc(x.p.name)} <small class="bad">· estoque ${x.p.stock} · acaba em ~${Math.max(Math.round(x.d),0)} dias</small></div>`).join('')||'<p class="mu">Nenhum produto em risco.</p>'}
+  <h3>Prepare para ${MES[nx]}: vendas de ${MES[nx]}/${ny}</h3>
+  ${ep.map(x=>{const p=db.p[x[0]],st=p?p.stock:0;return `<div>${esc(nm(x[0]))} <small>· vendeu ${x[1]} un. · estoque ${st}${x[1]>st?' · comprar ~'+(x[1]-st)+' un.':''}</small></div>`}).join('')||'<p class="mu">Sem vendas registradas nesse mês no ano passado. Esta lista passa a funcionar com o histórico de um ano.</p>'}</section>
+  <section class="card"><h2>Metas</h2>
+  <div>Despesas fixas por mês: <b>${money(fixM)}</b></div>
+  <div>Para pagar as despesas, fature por mês: <b>${be>0?money(be):'registre vendas para calcular'}</b></div>
+  <div>Reserva de 3 meses de despesas: <b>${money(fixM*3)}</b></div>
+  <p class="mu"><small>Estimativas de apoio, usando a margem das vendas do período do gráfico.</small></p></section>`;
 }
 
 /* ---------- backup ---------- */
