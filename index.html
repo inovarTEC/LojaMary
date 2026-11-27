@@ -6,12 +6,12 @@
 <title>Estoque da Loja</title>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <style>
-:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mu:#5b6573;--ac:#0f766e;--on:#fff;--bd:#dfe3e8;--bad:#b42318;--ok:#067647;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mu:#5b6573;--ac:#0f766e;--on:#fff;--bd:#dfe3e8;--bad:#b42318;--ok:#067647;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111418;--card:#1b2026;--tx:#eceff3;--mu:#9aa4b2;--ac:#2dd4bf;--on:#04211e;--bd:#2b323b;--bad:#f97066;--ok:#47cd89}}
 :root[data-theme="dark"]{--bg:#111418;--card:#1b2026;--tx:#eceff3;--mu:#9aa4b2;--ac:#2dd4bf;--on:#04211e;--bd:#2b323b;--bad:#f97066;--ok:#47cd89}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{margin:0;-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{padding:14px 16px 4px}h1{margin:0;font-size:20px}h2{margin:0 0 10px;font-size:17px}h3{margin:14px 0 6px;font-size:15px}
 nav{display:flex;gap:6px;padding:8px 12px;overflow-x:auto}
 nav button{flex:none;padding:9px 14px;border:1px solid var(--bd);border-radius:999px;background:var(--card);color:var(--tx);font:inherit;font-size:14px}
@@ -33,10 +33,12 @@ small,.mu{color:var(--mu);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--o
 #cam{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px}
 #cam[hidden]{display:none}#vid{max-width:100%;max-height:70%;border-radius:12px}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:12px 14px;border-radius:10px;z-index:30;display:none;text-align:center}
+header{display:flex;align-items:center;justify-content:space-between}#bell{padding:8px 12px}#bn{background:var(--bad);color:#fff;border-radius:999px;font-size:12px;padding:1px 7px;margin-left:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.chip{padding:7px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--tx);font:inherit;font-size:14px}.chip.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
+@media(min-width:900px){header,nav,main{max-width:980px;margin-left:auto;margin-right:auto}#app{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;align-items:start}#app>.card:first-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
-<header><h1>📦 Estoque da Loja</h1></header>
+<header><h1>📦 Estoque da Loja</h1><button id="bell" class="btn" style="display:none" onclick="go('pan')" aria-label="Produtos para repor">🔔<span id="bn"></span></button></header>
 <nav id="nav"></nav>
 <main id="app"></main>
 <div id="cam" hidden><video id="vid" playsinline muted></video><button class="btn" onclick="closeCam()">Fechar câmera</button></div>
@@ -45,16 +47,23 @@ small,.mu{color:var(--mu);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--o
 const K='estoque_loja_v1';
 let db=null;
 try{db=JSON.parse(localStorage.getItem(K))}catch(e){}
-if(!db||!db.p||!db.m)db={p:{},m:[],s:{r:50,c:30,i:20}};
-if(!db.s)db.s={r:50,c:30,i:20};
+if(!db||!db.p||!db.m)db={p:{},m:[],s:{r:50,c:30,i:20},c:[]};
+fixDb();
+function fixDb(){
+  if(!db.s)db.s={r:50,c:30,i:20};
+  if(!Array.isArray(db.c))db.c=[];
+  Object.values(db.p).forEach(p=>{if(p.cat&&!db.c.includes(p.cat))db.c.push(p.cat);if(p.max==null)p.max=0});
+}
+function need(){return Object.values(db.p).filter(p=>p.stock<=p.min)}
+function buy(p){return Math.max((p.max||0)-p.stock,0)}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(db))}catch(e){toast('Não foi possível salvar neste navegador')}};
 const $=id=>document.getElementById(id);
 const money=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2800)}
 
-let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='';
-const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['pan','Painel'],['bk','Backup']];
+let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',dc='';
+const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['cat','Categorias'],['pan','Painel'],['bk','Backup']];
 
 /* ---------- câmera ---------- */
 let stream=null,tm=null,zr=null,onCode=null;
@@ -82,10 +91,12 @@ function closeCam(){
 function got(c){closeCam();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
 
 /* ---------- navegação ---------- */
-function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;render()}
+function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';dc='';render()}
 function render(){
   $('nav').innerHTML=TABS.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}</button>`).join('');
-  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='pan'?viewPan():viewBk();
+  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='pan'?viewPan():viewBk();
+  const n=need().length;$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
+  const f=$('q');if(f&&matchMedia('(pointer:fine)').matches)f.focus();
 }
 
 /* ---------- venda / entrada ---------- */
@@ -93,13 +104,14 @@ function viewMov(mode){
   const last=db.m[db.m.length-1];
   let h=`<section class="card"><h2>${mode==='out'?'Registrar venda':'Registrar entrada'}</h2>
   <div class="row"><input id="q" placeholder="Código ou nome do produto" value="${esc(q)}" onkeydown="if(event.key==='Enter')find()"><button class="btn pri" onclick="find()">Buscar</button></div>
-  <button class="btn wide" onclick="openCam(find)">📷 Escanear com a câmera</button>`;
+  <button class="btn wide" onclick="openCam(find)">📷 Escanear com a câmera</button>
+  <select onchange="catPick(this.value)"><option value="">Ver produtos por categoria...</option>${db.c.map(c=>`<option value="${esc(c)}" ${cf===c?'selected':''}>${esc(c)}</option>`).join('')}</select>`;
   if(notfound)h+=`<p class="bad">Produto não cadastrado.</p><button class="btn wide" onclick="newProd('${esc(q).replace(/'/g,'')}')">Cadastrar este produto</button>`;
   list.forEach(p=>h+=`<button class="item" data-c="${esc(p.code)}" onclick="pick(this.dataset.c)"><b>${esc(p.name)}</b><br><small>Estoque: ${p.stock} · ${money(p.price)}</small></button>`);
   if(sel&&db.p[sel]){
     const p=db.p[sel];
     h+=`<div class="item"><b>${esc(p.name)}</b><br><small>Código ${esc(p.code)} · Estoque: ${p.stock} · Custo ${money(p.cost)} · Venda ${money(p.price)}</small></div>
-    <label>Quantidade</label><input id="qt" type="number" min="1" value="1" inputmode="numeric">
+    <label>Quantidade</label><input id="qt" type="number" min="1" value="${mode==='in'&&buy(p)?buy(p):1}" inputmode="numeric">
     <label>${mode==='out'?'Preço de venda (unidade)':'Custo de compra (unidade)'}</label>
     <input id="pr" type="number" step="0.01" value="${mode==='out'?p.price:p.cost}" inputmode="decimal">
     <button class="btn pri wide" onclick="confirmMov('${mode}')">Confirmar ${mode==='out'?'venda':'entrada'}</button>`;
@@ -112,12 +124,13 @@ function lookup(c){return [c,'0'+c,c.replace(/^0+/,'')].find(k=>db.p[k])}
 function find(c){
   q=String(c!==undefined?c:($('q')?$('q').value:q)).trim();if(!q)return;
   sel=null;list=[];notfound=false;
-  const k=lookup(q);
+  cf='';const k=lookup(q);
   if(k)sel=k;
   else{list=Object.values(db.p).filter(p=>p.name.toLowerCase().includes(q.toLowerCase())).slice(0,6);notfound=!list.length}
   render();
 }
 function pick(c){sel=c;list=[];render()}
+function catPick(v){cf=v;sel=null;notfound=false;q='';list=v?Object.values(db.p).filter(p=>p.cat===v).sort((a,b)=>a.name.localeCompare(b.name)):[];render()}
 function confirmMov(mode){
   const p=db.p[sel];if(!p)return;
   const n=parseInt($('qt').value),u=parseFloat($('pr').value);
@@ -130,7 +143,7 @@ function confirmMov(mode){
     p.cost=Math.round((tot/p.stock)*10000)/10000;
     db.m.push({t:Date.now(),c:sel,ty:'in',q:n,u:u});
   }
-  save();toast(mode==='out'?'Venda registrada':'Entrada registrada');sel=null;q='';list=[];render();
+  save();toast(mode==='out'?'Venda registrada':'Entrada registrada');sel=null;q='';list=[];if(cf)catPick(cf);else render();
 }
 function undo(){
   const m=db.m.pop();if(!m)return;
@@ -142,34 +155,63 @@ function undo(){
 function newProd(code){pre=code||'';tab='prod';edit='new';render()}
 function viewProd(){
   if(edit){
-    const n=edit==='new',p=n?{code:pre,name:'',cat:'',cost:'',price:'',stock:0,min:0}:db.p[edit];
+    const n=edit==='new',p=n?{code:pre,name:'',cat:pfc,cost:'',price:'',stock:0,min:0,max:0}:db.p[edit];
     return `<section class="card"><h2>${n?'Novo produto':'Editar produto'}</h2>
     <label>Código de barras</label><div class="row"><input id="pc" value="${esc(p.code)}" ${n?'':'disabled'} inputmode="numeric">
     ${n?`<button class="btn" onclick="openCam(c=>{$('pc').value=c})">📷</button>`:''}</div>
     ${n?`<button class="btn wide" onclick="$('pc').value='INT'+Date.now().toString(36).toUpperCase().slice(-6)">Gerar código interno (sem código de barras)</button>`:''}
     <label>Nome</label><input id="pn" value="${esc(p.name)}">
-    <label>Categoria</label><input id="pk" value="${esc(p.cat)}" placeholder="Brinquedos, Cozinha, Cama, Mesa, Banho, Presentes...">
+    <label>Categoria</label><select id="pk"><option value="">Sem categoria</option>${db.c.map(c=>`<option value="${esc(c)}" ${p.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>${db.c.length?'':'<p class="mu" style="margin:0 0 8px"><small>Crie categorias na aba Categorias.</small></p>'}
     <div class="grid"><div><label>Preço de compra</label><input id="pcost" type="number" step="0.01" value="${p.cost}" inputmode="decimal"></div>
     <div><label>Preço de venda</label><input id="ppr" type="number" step="0.01" value="${p.price}" inputmode="decimal"></div>
     <div><label>Estoque</label><input id="pst" type="number" value="${p.stock}" inputmode="numeric"></div>
-    <div><label>Estoque mínimo</label><input id="pmin" type="number" value="${p.min}" inputmode="numeric"></div></div>
+    <div><label>Avisar quando chegar a</label><input id="pmin" type="number" value="${p.min}" inputmode="numeric"></div>
+    <div><label>Estoque ideal (quanto quero ter)</label><input id="pmax" type="number" value="${p.max||0}" inputmode="numeric"></div></div>
+    <p class="mu" style="margin:0 0 10px"><small>Exemplo: ideal 100 e aviso em 50. Ao chegar em 50, o app manda comprar 50.</small></p>
     <button class="btn pri wide" onclick="saveProd()">Salvar</button>
     ${n?'':`<button class="btn del wide" onclick="delProd()">Excluir produto</button>`}
     <button class="btn wide" onclick="go('prod')">Cancelar</button></section>`;
   }
-  const ps=Object.values(db.p).sort((a,b)=>a.name.localeCompare(b.name));
+  const ps=Object.values(db.p).filter(p=>!pfc||p.cat===pfc).sort((a,b)=>a.name.localeCompare(b.name));
   return `<section class="card"><h2>Produtos (${ps.length})</h2>
   <button class="btn pri wide" onclick="newProd('')">+ Cadastrar produto</button>
+  <div class="chips"><button class="chip ${pfc?'':'on'}" onclick="pfc='';render()">Todas</button>${db.c.map(c=>`<button class="chip ${pfc===c?'on':''}" data-c="${esc(c)}" onclick="pfc=this.dataset.c;render()">${esc(c)}</button>`).join('')}</div>
   ${ps.map(p=>`<button class="item" data-c="${esc(p.code)}" onclick="edit=this.dataset.c;render()"><b>${esc(p.name)}</b> <small>${esc(p.cat)}</small><br><small>Estoque: <span class="${p.stock<=p.min?'bad':''}">${p.stock}</span> · Custo ${money(p.cost)} · Venda ${money(p.price)}</small></button>`).join('')||'<p class="mu">Nenhum produto ainda. Cadastre o primeiro.</p>'}</section>`;
 }
 function saveProd(){
   const code=$('pc').value.trim(),name=$('pn').value.trim();
   if(!code||!name)return toast('Informe código e nome');
   if(edit==='new'&&db.p[code])return toast('Este código já está cadastrado');
-  db.p[code]={code,name,cat:$('pk').value.trim(),cost:parseFloat($('pcost').value)||0,price:parseFloat($('ppr').value)||0,stock:parseInt($('pst').value)||0,min:parseInt($('pmin').value)||0};
+  db.p[code]={code,name,cat:$('pk').value.trim(),cost:parseFloat($('pcost').value)||0,price:parseFloat($('ppr').value)||0,stock:parseInt($('pst').value)||0,min:parseInt($('pmin').value)||0,max:parseInt($('pmax').value)||0};
   save();toast('Produto salvo');go('prod');
 }
 function delProd(){if(confirm('Excluir este produto?')){delete db.p[edit];save();go('prod')}}
+
+/* ---------- categorias ---------- */
+function viewCat(){
+  const cnt=c=>Object.values(db.p).filter(p=>p.cat===c).length;
+  const act=c=>rc===c?`<div class="row" style="margin:8px 0 0"><input id="rn" value="${esc(c)}"><button class="btn pri" data-c="${esc(c)}" onclick="renCat(this.dataset.c)">Salvar</button></div>`
+    :dc===c?`<div class="row" style="margin:8px 0 0"><button class="btn del" style="flex:1" data-c="${esc(c)}" onclick="delCat(this.dataset.c)">Confirmar exclusão</button><button class="btn" style="flex:1" onclick="dc='';render()">Cancelar</button></div>`
+    :`<div class="row" style="margin:8px 0 0"><button class="btn" style="flex:1" data-c="${esc(c)}" onclick="rc=this.dataset.c;render()">Renomear</button><button class="btn del" style="flex:1" data-c="${esc(c)}" onclick="dc=this.dataset.c;render()">Excluir</button></div>`;
+  return `<section class="card"><h2>Categorias</h2>
+  <div class="row"><input id="nc" placeholder="Nova categoria (ex.: Brinquedos para criança)" onkeydown="if(event.key==='Enter')addCat()"><button class="btn pri" onclick="addCat()">Criar</button></div>
+  ${db.c.map(c=>`<div class="item"><b>${esc(c)}</b> <small>· ${cnt(c)} produtos</small>${act(c)}</div>`).join('')||'<p class="mu">Nenhuma categoria ainda. Crie a primeira.</p>'}</section>`;
+}
+function addCat(){
+  const n=$('nc').value.trim();if(!n)return;
+  if(db.c.some(c=>c.toLowerCase()===n.toLowerCase()))return toast('Esta categoria já existe');
+  db.c.push(n);save();toast('Categoria criada');render();
+}
+function renCat(c){
+  const n=$('rn').value.trim();if(!n)return;
+  if(n!==c&&db.c.some(x=>x.toLowerCase()===n.toLowerCase()))return toast('Já existe uma categoria com esse nome');
+  db.c[db.c.indexOf(c)]=n;Object.values(db.p).forEach(p=>{if(p.cat===c)p.cat=n});
+  if(pfc===c)pfc=n;rc='';save();render();
+}
+function delCat(c){
+  db.c=db.c.filter(x=>x!==c);Object.values(db.p).forEach(p=>{if(p.cat===c)p.cat=''});
+  if(pfc===c)pfc='';dc='';save();toast('Categoria excluída');render();
+}
 
 /* ---------- painel ---------- */
 function start(p){
@@ -187,7 +229,7 @@ function viewPan(){
   const by={};out.forEach(m=>by[m.c]=(by[m.c]||0)+m.q);
   const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const ps=Object.values(db.p);
-  const low=ps.filter(p=>p.stock<=p.min);
+  const low=need(),tot=low.reduce((a,p)=>a+buy(p)*p.cost,0);
   const lim=Date.now()-30*864e5;
   const idle=ps.filter(p=>p.stock>0&&!db.m.some(m=>m.ty==='out'&&m.c===p.code&&m.t>lim));
   const vEst=ps.reduce((a,p)=>a+p.stock*p.cost,0);
@@ -198,7 +240,7 @@ function viewPan(){
   <div class="kpi"><small>Itens vendidos</small><b>${itens}</b></div>
   <div class="kpi"><small>Dinheiro em estoque (custo)</small><b>${money(vEst)}</b></div></div></section>
   <section class="card"><h2>Mais vendidos</h2>${top.map(t=>`<div>${esc(db.p[t[0]]?db.p[t[0]].name:t[0])} <small>· ${t[1]} un.</small></div>`).join('')||'<p class="mu">Sem vendas no período.</p>'}</section>
-  <section class="card"><h2>Repor</h2>${low.map(p=>`<div>${esc(p.name)} <small class="bad">· estoque ${p.stock} (mín. ${p.min})</small></div>`).join('')||'<p class="mu">Nada abaixo do mínimo.</p>'}
+  <section class="card"><h2>Repor</h2>${low.map(p=>`<div>${esc(p.name)} <small class="bad">· estoque ${p.stock}${buy(p)?` · comprar <b>${buy(p)}</b> un.`:' · defina o estoque ideal'}</small></div>`).join('')||'<p class="mu">Nada abaixo do mínimo.</p>'}${tot?`<p><small>Custo estimado da reposição: <b>${money(tot)}</b></small></p>`:''}
   <h3>Parados há 30 dias ou mais</h3>${idle.slice(0,10).map(p=>`<div>${esc(p.name)} <small>· ${p.stock} un.</small></div>`).join('')||'<p class="mu">Nenhum.</p>'}</section>
   <section class="card"><h2>Divisão do lucro</h2><small>Defina os percentuais (apoio de organização, não é recomendação financeira).</small>
   <div class="g3" style="margin-top:8px"><div><label>Reposição %</label><input type="number" value="${S.r}" onchange="setPlan('r',this.value)"></div>
@@ -222,10 +264,11 @@ function expBk(){
 function impBk(){
   try{
     const d=JSON.parse($('bk').value);if(!d.p||!d.m)throw 0;
-    if(confirm('Substituir todos os dados atuais pelo backup?')){db=d;if(!db.s)db.s={r:50,c:30,i:20};save();toast('Backup restaurado');render()}
+    if(confirm('Substituir todos os dados atuais pelo backup?')){db=d;fixDb();save();toast('Backup restaurado');render()}
   }catch(e){toast('Backup inválido')}
 }
 render();
+{const n=need().length;if(n)toast(n+(n>1?' produtos precisam de reposição':' produto precisa de reposição'))}
 </script>
 </body>
 </html>
