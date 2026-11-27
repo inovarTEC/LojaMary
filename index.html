@@ -52,6 +52,9 @@ fixDb();
 function fixDb(){
   if(!db.s)db.s={r:50,c:30,i:20};
   if(!Array.isArray(db.c))db.c=[];
+  if(!Array.isArray(db.f))db.f=[];
+  if(!Array.isArray(db.e))db.e=[];
+  if(!db.s.tx)db.s.tx={m:'pct',v:0};
   Object.values(db.p).forEach(p=>{if(p.cat&&!db.c.includes(p.cat))db.c.push(p.cat);if(p.max==null)p.max=0});
 }
 function need(){return Object.values(db.p).filter(p=>p.stock<=p.min)}
@@ -62,8 +65,8 @@ const money=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2800)}
 
-let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',dc='';
-const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['cat','Categorias'],['pan','Painel'],['bk','Backup']];
+let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',dc='',gx=null,gd='';
+const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['cat','Categorias'],['pan','Painel'],['ges','Gestão'],['bk','Backup']];
 
 /* ---------- câmera ---------- */
 let stream=null,tm=null,zr=null,onCode=null;
@@ -91,10 +94,10 @@ function closeCam(){
 function got(c){closeCam();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
 
 /* ---------- navegação ---------- */
-function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';dc='';render()}
+function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';dc='';gx=null;gd='';render()}
 function render(){
   $('nav').innerHTML=TABS.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}</button>`).join('');
-  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='pan'?viewPan():viewBk();
+  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='pan'?viewPan():tab==='ges'?viewGes():viewBk();
   const n=need().length;$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
   const f=$('q');if(f&&matchMedia('(pointer:fine)').matches)f.focus();
 }
@@ -223,9 +226,7 @@ function start(p){
 }
 function setPlan(k,v){db.s[k]=parseFloat(v)||0;save();render()}
 function viewPan(){
-  const s=start(per),out=db.m.filter(m=>m.ty==='out'&&m.t>=s);
-  const rev=out.reduce((a,m)=>a+m.q*m.u,0),cost=out.reduce((a,m)=>a+m.q*(m.cu||0),0),lucro=rev-cost;
-  const itens=out.reduce((a,m)=>a+m.q,0);
+  const out=salesFrom(start(per)),{rev,lucro,itens}=totals(out);
   const by={};out.forEach(m=>by[m.c]=(by[m.c]||0)+m.q);
   const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const ps=Object.values(db.p);
@@ -233,20 +234,88 @@ function viewPan(){
   const lim=Date.now()-30*864e5;
   const idle=ps.filter(p=>p.stock>0&&!db.m.some(m=>m.ty==='out'&&m.c===p.code&&m.t>lim));
   const vEst=ps.reduce((a,p)=>a+p.stock*p.cost,0);
-  const S=db.s,pl=k=>money(Math.max(lucro,0)*S[k]/100);
-  return `<section class="card"><div class="row">${[['d','Hoje'],['w','Semana'],['m','Mês'],['y','Ano']].map(x=>`<button class="btn ${per===x[0]?'pri':''}" style="flex:1" onclick="per='${x[0]}';render()">${x[1]}</button>`).join('')}</div>
+  
+  return `<section class="card">${perBar()}
   <div class="grid"><div class="kpi"><small>Faturamento</small><b>${money(rev)}</b></div>
   <div class="kpi"><small>Lucro</small><b class="${lucro>=0?'ok':'bad'}">${money(lucro)}</b></div>
   <div class="kpi"><small>Itens vendidos</small><b>${itens}</b></div>
   <div class="kpi"><small>Dinheiro em estoque (custo)</small><b>${money(vEst)}</b></div></div></section>
   <section class="card"><h2>Mais vendidos</h2>${top.map(t=>`<div>${esc(db.p[t[0]]?db.p[t[0]].name:t[0])} <small>· ${t[1]} un.</small></div>`).join('')||'<p class="mu">Sem vendas no período.</p>'}</section>
   <section class="card"><h2>Repor</h2>${low.map(p=>`<div>${esc(p.name)} <small class="bad">· estoque ${p.stock}${buy(p)?` · comprar <b>${buy(p)}</b> un.`:' · defina o estoque ideal'}</small></div>`).join('')||'<p class="mu">Nada abaixo do mínimo.</p>'}${tot?`<p><small>Custo estimado da reposição: <b>${money(tot)}</b></small></p>`:''}
-  <h3>Parados há 30 dias ou mais</h3>${idle.slice(0,10).map(p=>`<div>${esc(p.name)} <small>· ${p.stock} un.</small></div>`).join('')||'<p class="mu">Nenhum.</p>'}</section>
-  <section class="card"><h2>Divisão do lucro</h2><small>Defina os percentuais (apoio de organização, não é recomendação financeira).</small>
-  <div class="g3" style="margin-top:8px"><div><label>Reposição %</label><input type="number" value="${S.r}" onchange="setPlan('r',this.value)"></div>
-  <div><label>Guardar %</label><input type="number" value="${S.c}" onchange="setPlan('c',this.value)"></div>
+  <h3>Parados há 30 dias ou mais</h3>${idle.slice(0,10).map(p=>`<div>${esc(p.name)} <small>· ${p.stock} un.</small></div>`).join('')||'<p class="mu">Nenhum.</p>'}</section>`;
+}
+
+/* ---------- gestão ---------- */
+const SUG=['Aluguel','Luz','Água','Internet','Contador','Pró-labore','Embalagens e sacolas','Propaganda','Manutenção','Frete de compra'];
+function perBar(){return `<div class="row">${[['d','Hoje'],['w','Semana'],['m','Mês'],['y','Ano']].map(x=>`<button class="btn ${per===x[0]?'pri':''}" style="flex:1" onclick="per='${x[0]}';render()">${x[1]}</button>`).join('')}</div>`}
+function salesFrom(s){return db.m.filter(m=>m.ty==='out'&&m.t>=s)}
+function totals(out){const rev=out.reduce((a,m)=>a+m.q*m.u,0),cost=out.reduce((a,m)=>a+m.q*(m.cu||0),0);return{rev:rev,cost:cost,lucro:rev-cost,itens:out.reduce((a,m)=>a+m.q,0)}}
+function factor(p){return p==='d'?12/365:p==='w'?12/52:p==='m'?1:new Date().getMonth()+1}
+function result(p){
+  const s=start(p),t=totals(salesFrom(s)),k=factor(p),tx=db.s.tx;
+  const folha=db.f.reduce((a,f)=>a+f.v,0)*k;
+  const fixas=db.e.filter(e=>e.r).reduce((a,e)=>a+e.v,0)*k;
+  const avul=db.e.filter(e=>!e.r&&e.t>=s).reduce((a,e)=>a+e.v,0);
+  const imp=tx.m==='pct'?t.rev*tx.v/100:tx.v*k;
+  const desp=folha+fixas+avul+imp;
+  return Object.assign({},t,{folha:folha,fixas:fixas,avul:avul,imp:imp,desp:desp,liq:t.lucro-desp});
+}
+const ld=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+function setTx(k,v){db.s.tx[k]=k==='v'?(parseFloat(v)||0):v;save();render()}
+function gEdit(k,id){gx={k:k,id:id};render()}
+function gRemove(k,id){db[k]=db[k].filter(x=>x.id!==id);gd='';save();toast('Excluído');render()}
+function gSave(){
+  const k=gx.k,id=gx.id||('x'+Date.now().toString(36));
+  const name=$('g_n').value.trim(),v=parseFloat($('g_v').value);
+  if(!name||!(v>=0))return toast('Informe nome e valor');
+  let o;
+  if(k==='f')o={id:id,name:name,v:v,days:$('g_days').value.trim(),h1:$('g_h1').value,h2:$('g_h2').value};
+  else{const fix=$('g_t').value==='m',d=$('g_dt').value;o={id:id,name:name,v:v,r:fix,t:fix?0:(d?new Date(d+'T12:00:00').getTime():Date.now())}}
+  const i=db[k].findIndex(x=>x.id===id);
+  if(i<0)db[k].push(o);else db[k][i]=o;
+  save();toast('Salvo');gx=null;render();
+}
+function gItem(k,o){
+  const sub=k==='f'?[o.days,(o.h1||o.h2)?(o.h1||'')+'–'+(o.h2||''):''].filter(Boolean).join(' · '):(o.r?'Fixa mensal':'Avulsa em '+new Date(o.t).toLocaleDateString('pt-BR'));
+  const acts=gd===k+o.id
+    ?`<button class="btn del" style="flex:1" data-k="${k}" data-i="${o.id}" onclick="gRemove(this.dataset.k,this.dataset.i)">Confirmar exclusão</button><button class="btn" style="flex:1" onclick="gd='';render()">Cancelar</button>`
+    :`<button class="btn" style="flex:1" data-k="${k}" data-i="${o.id}" onclick="gEdit(this.dataset.k,this.dataset.i)">Editar</button><button class="btn del" style="flex:1" data-k="${k}" data-i="${o.id}" onclick="gd=this.dataset.k+this.dataset.i;render()">Excluir</button>`;
+  return `<div class="item"><b>${esc(o.name)}</b> <small>· ${money(o.v)}${k==='f'||o.r?'/mês':''}</small><br><small>${esc(sub)}</small><div class="row" style="margin:8px 0 0">${acts}</div></div>`;
+}
+function gForm(){
+  const k=gx.k,isF=k==='f',o=gx.id?db[k].find(x=>x.id===gx.id):{};
+  return `<section class="card"><h2>${gx.id?'Editar':'Novo'} ${isF?'funcionário':'despesa'}</h2>
+  ${!isF&&!gx.id?`<div class="chips">${SUG.map(s=>`<button class="chip" data-n="${s}" onclick="$('g_n').value=this.dataset.n">${s}</button>`).join('')}</div>`:''}
+  <label>Nome</label><input id="g_n" value="${esc(o.name||'')}">
+  <label>Valor (R$)${isF?' por mês':''}</label><input id="g_v" type="number" step="0.01" inputmode="decimal" value="${o.v==null?'':o.v}">
+  ${isF?`<label>Dias de trabalho</label><input id="g_days" value="${esc(o.days||'')}" placeholder="Ex.: Seg a Sáb">
+  <div class="grid"><div><label>Entrada</label><input id="g_h1" type="time" value="${o.h1||''}"></div><div><label>Saída</label><input id="g_h2" type="time" value="${o.h2||''}"></div></div>`
+  :`<label>Tipo</label><select id="g_t" onchange="$('g_dtw').style.display=this.value==='m'?'none':'block'"><option value="m" ${o.r!==false?'selected':''}>Fixa (todo mês)</option><option value="u" ${o.r===false?'selected':''}>Avulsa (uma vez)</option></select>
+  <div id="g_dtw" style="display:${o.r===false?'block':'none'}"><label>Data</label><input id="g_dt" type="date" value="${ld(o.r===false?o.t:Date.now())}"></div>`}
+  <button class="btn pri wide" onclick="gSave()">Salvar</button><button class="btn wide" onclick="gx=null;render()">Cancelar</button></section>`;
+}
+function viewGes(){
+  if(gx)return gForm();
+  const r=result(per),S=db.s,tx=S.tx,pl=k=>money(Math.max(r.liq,0)*S[k]/100),soma=(+S.r||0)+(+S.c||0)+(+S.i||0);
+  return `<section class="card"><h2>Resultado da loja</h2>${perBar()}
+  <div class="grid"><div class="kpi"><small>Faturamento</small><b>${money(r.rev)}</b></div>
+  <div class="kpi"><small>Custo dos produtos</small><b>${money(r.cost)}</b></div>
+  <div class="kpi"><small>Lucro bruto</small><b>${money(r.lucro)}</b></div>
+  <div class="kpi"><small>Despesas</small><b class="bad">${money(r.desp)}</b></div></div>
+  <div class="kpi" style="margin-top:8px"><small>Sobra da loja (resultado)</small><b class="${r.liq>=0?'ok':'bad'}">${money(r.liq)}</b></div>
+  <p class="mu"><small>Funcionários ${money(r.folha)} · Fixas ${money(r.fixas)} · Avulsas ${money(r.avul)} · Imposto ${money(r.imp)}. Funcionários e despesas fixas são rateados pelo período.</small></p>
+  <h3>Divisão da sobra</h3>
+  <div class="g3"><div><label>Reposição %</label><input type="number" value="${S.r}" onchange="setPlan('r',this.value)"></div>
+  <div><label>Caixa e reserva %</label><input type="number" value="${S.c}" onchange="setPlan('c',this.value)"></div>
   <div><label>Investir %</label><input type="number" value="${S.i}" onchange="setPlan('i',this.value)"></div></div>
-  <div class="g3"><div class="kpi"><b>${pl('r')}</b></div><div class="kpi"><b>${pl('c')}</b></div><div class="kpi"><b>${pl('i')}</b></div></div></section>`;
+  <div class="g3"><div class="kpi"><b>${pl('r')}</b></div><div class="kpi"><b>${pl('c')}</b></div><div class="kpi"><b>${pl('i')}</b></div></div>
+  ${soma===100?'':`<p class="bad"><small>Os percentuais somam ${soma}%. O ideal é 100%.</small></p>`}
+  <p class="mu"><small>Apoio de organização, não é recomendação financeira.</small></p></section>
+  <section class="card"><h2>Funcionários</h2><button class="btn pri wide" onclick="gx={k:'f',id:''};render()">+ Cadastrar funcionário</button>${db.f.map(f=>gItem('f',f)).join('')||'<p class="mu">Nenhum funcionário cadastrado.</p>'}</section>
+  <section class="card"><h2>Despesas</h2><button class="btn pri wide" onclick="gx={k:'e',id:''};render()">+ Adicionar despesa</button>${db.e.map(e=>gItem('e',e)).join('')||'<p class="mu">Nenhuma despesa cadastrada.</p>'}</section>
+  <section class="card"><h2>Imposto</h2><p class="mu" style="margin:0 0 8px"><small>Escolha como sua loja paga e confirme com seu contador.</small></p>
+  <label>Forma de cobrança</label><select onchange="setTx('m',this.value)"><option value="pct" ${tx.m==='pct'?'selected':''}>Percentual sobre as vendas</option><option value="fix" ${tx.m==='fix'?'selected':''}>Valor fixo por mês</option></select>
+  <label>${tx.m==='pct'?'Percentual (%)':'Valor por mês (R$)'}</label><input type="number" step="0.01" inputmode="decimal" value="${tx.v}" onchange="setTx('v',this.value)"></section>`;
 }
 
 /* ---------- backup ---------- */
