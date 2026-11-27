@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Estoque da Loja</title>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mu:#5b6573;--ac:#0f766e;--on:#fff;--bd:#dfe3e8;--bad:#b42318;--ok:#067647;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111418;--card:#1b2026;--tx:#eceff3;--mu:#9aa4b2;--ac:#2dd4bf;--on:#04211e;--bd:#2b323b;--bad:#f97066;--ok:#47cd89}}
+:root[data-theme="dark"]{--bg:#111418;--card:#1b2026;--tx:#eceff3;--mu:#9aa4b2;--ac:#2dd4bf;--on:#04211e;--bd:#2b323b;--bad:#f97066;--ok:#47cd89}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 16px 4px}h1{margin:0;font-size:20px}h2{margin:0 0 10px;font-size:17px}h3{margin:14px 0 6px;font-size:15px}
+nav{display:flex;gap:6px;padding:8px 12px;overflow-x:auto}
+nav button{flex:none;padding:9px 14px;border:1px solid var(--bd);border-radius:999px;background:var(--card);color:var(--tx);font:inherit;font-size:14px}
+nav button.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
+main{padding:4px 12px 80px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;margin-bottom:8px}
+input,select,textarea{width:100%;padding:11px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin-bottom:8px}
+.row input{margin:0;flex:1}
+label{display:block;font-size:13px;color:var(--mu);margin-bottom:3px}
+.btn{padding:11px 14px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);font:inherit;font-weight:600}
+.btn.pri{background:var(--ac);color:var(--on);border-color:var(--ac)}
+.btn.wide{width:100%;margin-bottom:8px}.btn.del{color:var(--bad)}
+.item{display:block;width:100%;text-align:left;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin-bottom:6px}
+small,.mu{color:var(--mu);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--ok)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kpi{background:var(--bg);border-radius:10px;padding:10px}.kpi b{display:block;font-size:18px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+#cam{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px}
+#cam[hidden]{display:none}#vid{max-width:100%;max-height:70%;border-radius:12px}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:12px 14px;border-radius:10px;z-index:30;display:none;text-align:center}
+</style>
+</head>
+<body>
+<header><h1>📦 Estoque da Loja</h1></header>
+<nav id="nav"></nav>
+<main id="app"></main>
+<div id="cam" hidden><video id="vid" playsinline muted></video><button class="btn" onclick="closeCam()">Fechar câmera</button></div>
+<div id="toast"></div>
+<script>
+const K='estoque_loja_v1';
+let db=null;
+try{db=JSON.parse(localStorage.getItem(K))}catch(e){}
+if(!db||!db.p||!db.m)db={p:{},m:[],s:{r:50,c:30,i:20}};
+if(!db.s)db.s={r:50,c:30,i:20};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(db))}catch(e){toast('Não foi possível salvar neste navegador')}};
+const $=id=>document.getElementById(id);
+const money=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2800)}
+
+let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='';
+const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['pan','Painel'],['bk','Backup']];
+
+/* ---------- câmera ---------- */
+let stream=null,tm=null,zr=null,onCode=null;
+async function openCam(cb){
+  onCode=cb;$('cam').hidden=false;
+  try{
+    if('BarcodeDetector' in window){
+      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+      const v=$('vid');v.srcObject=stream;await v.play();
+      const loop=async()=>{if(!stream)return;try{const r=await det.detect(v);if(r.length){got(r[0].rawValue);return}}catch(e){}tm=setTimeout(loop,200)};
+      loop();
+    }else if(window.ZXing){
+      zr=new ZXing.BrowserMultiFormatReader();
+      zr.decodeFromVideoDevice(null,'vid',r=>{if(r)got(r.getText())}).catch(()=>{closeCam();toast('Câmera indisponível. Digite o código.')});
+    }else throw 0;
+  }catch(e){closeCam();toast('Câmera indisponível. Digite o código.')}
+}
+function closeCam(){
+  clearTimeout(tm);
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  if(zr){try{zr.reset()}catch(e){}zr=null}
+  $('cam').hidden=true;
+}
+function got(c){closeCam();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
+
+/* ---------- navegação ---------- */
+function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;render()}
+function render(){
+  $('nav').innerHTML=TABS.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}</button>`).join('');
+  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='pan'?viewPan():viewBk();
+}
+
+/* ---------- venda / entrada ---------- */
+function viewMov(mode){
+  const last=db.m[db.m.length-1];
+  let h=`<section class="card"><h2>${mode==='out'?'Registrar venda':'Registrar entrada'}</h2>
+  <div class="row"><input id="q" placeholder="Código ou nome do produto" value="${esc(q)}" onkeydown="if(event.key==='Enter')find()"><button class="btn pri" onclick="find()">Buscar</button></div>
+  <button class="btn wide" onclick="openCam(c=>{q=c;find()})">📷 Escanear com a câmera</button>`;
+  if(notfound)h+=`<p class="bad">Produto não cadastrado.</p><button class="btn wide" onclick="newProd('${esc(q).replace(/'/g,'')}')">Cadastrar este produto</button>`;
+  list.forEach(p=>h+=`<button class="item" data-c="${esc(p.code)}" onclick="pick(this.dataset.c)"><b>${esc(p.name)}</b><br><small>Estoque: ${p.stock} · ${money(p.price)}</small></button>`);
+  if(sel&&db.p[sel]){
+    const p=db.p[sel];
+    h+=`<div class="item"><b>${esc(p.name)}</b><br><small>Código ${esc(p.code)} · Estoque: ${p.stock} · Custo ${money(p.cost)} · Venda ${money(p.price)}</small></div>
+    <label>Quantidade</label><input id="qt" type="number" min="1" value="1" inputmode="numeric">
+    <label>${mode==='out'?'Preço de venda (unidade)':'Custo de compra (unidade)'}</label>
+    <input id="pr" type="number" step="0.01" value="${mode==='out'?p.price:p.cost}" inputmode="decimal">
+    <button class="btn pri wide" onclick="confirmMov('${mode}')">Confirmar ${mode==='out'?'venda':'entrada'}</button>`;
+  }
+  h+=`</section>`;
+  if(last){const p=db.p[last.c];h+=`<section class="card"><small>Última movimentação: ${last.ty==='out'?'venda':'entrada'} de ${last.q} × ${esc(p?p.name:last.c)}</small><br><button class="btn del" onclick="undo()">Desfazer última</button></section>`}
+  return h;
+}
+function find(){
+  q=$('q')?$('q').value.trim():q;if(!q)return;
+  sel=null;list=[];notfound=false;
+  if(db.p[q])sel=q;
+  else{list=Object.values(db.p).filter(p=>p.name.toLowerCase().includes(q.toLowerCase())).slice(0,6);notfound=!list.length}
+  render();
+}
+function pick(c){sel=c;list=[];render()}
+function confirmMov(mode){
+  const p=db.p[sel];if(!p)return;
+  const n=parseInt($('qt').value),u=parseFloat($('pr').value);
+  if(!(n>0)||!(u>=0))return toast('Confira quantidade e valor');
+  if(mode==='out'){
+    if(n>p.stock)return toast('Estoque insuficiente: há '+p.stock+'. Registre a entrada antes.');
+    p.stock-=n;db.m.push({t:Date.now(),c:sel,ty:'out',q:n,u:u,cu:p.cost});
+  }else{
+    const tot=p.stock*p.cost+n*u;p.stock+=n;
+    p.cost=Math.round((tot/p.stock)*10000)/10000;
+    db.m.push({t:Date.now(),c:sel,ty:'in',q:n,u:u});
+  }
+  save();toast(mode==='out'?'Venda registrada':'Entrada registrada');sel=null;q='';list=[];render();
+}
+function undo(){
+  const m=db.m.pop();if(!m)return;
+  const p=db.p[m.c];if(p)p.stock+=m.ty==='out'?m.q:-m.q;
+  save();toast('Movimentação desfeita');render();
+}
+
+/* ---------- produtos ---------- */
+function newProd(code){pre=code||'';tab='prod';edit='new';render()}
+function viewProd(){
+  if(edit){
+    const n=edit==='new',p=n?{code:pre,name:'',cat:'',cost:'',price:'',stock:0,min:0}:db.p[edit];
+    return `<section class="card"><h2>${n?'Novo produto':'Editar produto'}</h2>
+    <label>Código de barras</label><div class="row"><input id="pc" value="${esc(p.code)}" ${n?'':'disabled'} inputmode="numeric">
+    ${n?`<button class="btn" onclick="openCam(c=>{$('pc').value=c})">📷</button>`:''}</div>
+    ${n?`<button class="btn wide" onclick="$('pc').value='INT'+Date.now().toString(36).toUpperCase().slice(-6)">Gerar código interno (sem código de barras)</button>`:''}
+    <label>Nome</label><input id="pn" value="${esc(p.name)}">
+    <label>Categoria</label><input id="pk" value="${esc(p.cat)}" placeholder="Brinquedos, Cozinha, Cama, Mesa, Banho, Presentes...">
+    <div class="grid"><div><label>Preço de compra</label><input id="pcost" type="number" step="0.01" value="${p.cost}" inputmode="decimal"></div>
+    <div><label>Preço de venda</label><input id="ppr" type="number" step="0.01" value="${p.price}" inputmode="decimal"></div>
+    <div><label>Estoque</label><input id="pst" type="number" value="${p.stock}" inputmode="numeric"></div>
+    <div><label>Estoque mínimo</label><input id="pmin" type="number" value="${p.min}" inputmode="numeric"></div></div>
+    <button class="btn pri wide" onclick="saveProd()">Salvar</button>
+    ${n?'':`<button class="btn del wide" onclick="delProd()">Excluir produto</button>`}
+    <button class="btn wide" onclick="go('prod')">Cancelar</button></section>`;
+  }
+  const ps=Object.values(db.p).sort((a,b)=>a.name.localeCompare(b.name));
+  return `<section class="card"><h2>Produtos (${ps.length})</h2>
+  <button class="btn pri wide" onclick="newProd('')">+ Cadastrar produto</button>
+  ${ps.map(p=>`<button class="item" data-c="${esc(p.code)}" onclick="edit=this.dataset.c;render()"><b>${esc(p.name)}</b> <small>${esc(p.cat)}</small><br><small>Estoque: <span class="${p.stock<=p.min?'bad':''}">${p.stock}</span> · Custo ${money(p.cost)} · Venda ${money(p.price)}</small></button>`).join('')||'<p class="mu">Nenhum produto ainda. Cadastre o primeiro.</p>'}</section>`;
+}
+function saveProd(){
+  const code=$('pc').value.trim(),name=$('pn').value.trim();
+  if(!code||!name)return toast('Informe código e nome');
+  if(edit==='new'&&db.p[code])return toast('Este código já está cadastrado');
+  db.p[code]={code,name,cat:$('pk').value.trim(),cost:parseFloat($('pcost').value)||0,price:parseFloat($('ppr').value)||0,stock:parseInt($('pst').value)||0,min:parseInt($('pmin').value)||0};
+  save();toast('Produto salvo');go('prod');
+}
+function delProd(){if(confirm('Excluir este produto?')){delete db.p[edit];save();go('prod')}}
+
+/* ---------- painel ---------- */
+function start(p){
+  const d=new Date();d.setHours(0,0,0,0);
+  if(p==='w')d.setDate(d.getDate()-((d.getDay()+6)%7));
+  if(p==='m')d.setDate(1);
+  if(p==='y'){d.setMonth(0);d.setDate(1)}
+  return d.getTime();
+}
+function setPlan(k,v){db.s[k]=parseFloat(v)||0;save();render()}
+function viewPan(){
+  const s=start(per),out=db.m.filter(m=>m.ty==='out'&&m.t>=s);
+  const rev=out.reduce((a,m)=>a+m.q*m.u,0),cost=out.reduce((a,m)=>a+m.q*(m.cu||0),0),lucro=rev-cost;
+  const itens=out.reduce((a,m)=>a+m.q,0);
+  const by={};out.forEach(m=>by[m.c]=(by[m.c]||0)+m.q);
+  const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const ps=Object.values(db.p);
+  const low=ps.filter(p=>p.stock<=p.min);
+  const lim=Date.now()-30*864e5;
+  const idle=ps.filter(p=>p.stock>0&&!db.m.some(m=>m.ty==='out'&&m.c===p.code&&m.t>lim));
+  const vEst=ps.reduce((a,p)=>a+p.stock*p.cost,0);
+  const S=db.s,pl=k=>money(Math.max(lucro,0)*S[k]/100);
+  return `<section class="card"><div class="row">${[['d','Hoje'],['w','Semana'],['m','Mês'],['y','Ano']].map(x=>`<button class="btn ${per===x[0]?'pri':''}" style="flex:1" onclick="per='${x[0]}';render()">${x[1]}</button>`).join('')}</div>
+  <div class="grid"><div class="kpi"><small>Faturamento</small><b>${money(rev)}</b></div>
+  <div class="kpi"><small>Lucro</small><b class="${lucro>=0?'ok':'bad'}">${money(lucro)}</b></div>
+  <div class="kpi"><small>Itens vendidos</small><b>${itens}</b></div>
+  <div class="kpi"><small>Dinheiro em estoque (custo)</small><b>${money(vEst)}</b></div></div></section>
+  <section class="card"><h2>Mais vendidos</h2>${top.map(t=>`<div>${esc(db.p[t[0]]?db.p[t[0]].name:t[0])} <small>· ${t[1]} un.</small></div>`).join('')||'<p class="mu">Sem vendas no período.</p>'}</section>
+  <section class="card"><h2>Repor</h2>${low.map(p=>`<div>${esc(p.name)} <small class="bad">· estoque ${p.stock} (mín. ${p.min})</small></div>`).join('')||'<p class="mu">Nada abaixo do mínimo.</p>'}
+  <h3>Parados há 30 dias ou mais</h3>${idle.slice(0,10).map(p=>`<div>${esc(p.name)} <small>· ${p.stock} un.</small></div>`).join('')||'<p class="mu">Nenhum.</p>'}</section>
+  <section class="card"><h2>Divisão do lucro</h2><small>Defina os percentuais (apoio de organização, não é recomendação financeira).</small>
+  <div class="g3" style="margin-top:8px"><div><label>Reposição %</label><input type="number" value="${S.r}" onchange="setPlan('r',this.value)"></div>
+  <div><label>Guardar %</label><input type="number" value="${S.c}" onchange="setPlan('c',this.value)"></div>
+  <div><label>Investir %</label><input type="number" value="${S.i}" onchange="setPlan('i',this.value)"></div></div>
+  <div class="g3"><div class="kpi"><b>${pl('r')}</b></div><div class="kpi"><b>${pl('c')}</b></div><div class="kpi"><b>${pl('i')}</b></div></div></section>`;
+}
+
+/* ---------- backup ---------- */
+function viewBk(){
+  return `<section class="card"><h2>Backup</h2>
+  <p class="mu">Os dados ficam só neste navegador. Se limpar o histórico ou trocar de celular, eles somem. Copie o backup de vez em quando e guarde no WhatsApp, e-mail ou bloco de notas.</p>
+  <button class="btn pri wide" onclick="expBk()">Copiar backup</button>
+  <textarea id="bk" rows="6" placeholder="O backup aparece aqui. Para restaurar, cole o texto aqui."></textarea>
+  <button class="btn wide" onclick="impBk()">Restaurar do texto colado</button></section>`;
+}
+function expBk(){
+  const t=JSON.stringify(db);$('bk').value=t;$('bk').select();
+  try{navigator.clipboard.writeText(t).then(()=>toast('Backup copiado')).catch(()=>toast('Selecione o texto e copie'))}catch(e){toast('Selecione o texto e copie')}
+}
+function impBk(){
+  try{
+    const d=JSON.parse($('bk').value);if(!d.p||!d.m)throw 0;
+    if(confirm('Substituir todos os dados atuais pelo backup?')){db=d;if(!db.s)db.s={r:50,c:30,i:20};save();toast('Backup restaurado');render()}
+  }catch(e){toast('Backup inválido')}
+}
+render();
+</script>
+</body>
+</html>
