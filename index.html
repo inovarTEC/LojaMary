@@ -34,6 +34,7 @@ small,.mu{color:var(--mu);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--o
 #cam[hidden]{display:none}#vid{max-width:100%;max-height:70%;border-radius:12px}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:12px 14px;border-radius:10px;z-index:30;display:none;text-align:center}
 header{display:flex;align-items:center;justify-content:space-between}#bell{padding:8px 12px}#bn{background:var(--bad);color:#fff;border-radius:999px;font-size:12px;padding:1px 7px;margin-left:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.chip{padding:7px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--tx);font:inherit;font-size:14px}.chip.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
+@media print{header,nav,.np{display:none!important}body{background:#fff;color:#000}.card{border-color:#999;break-inside:avoid}#app{display:block!important}}
 @media(min-width:900px){header,nav,main{max-width:980px;margin-left:auto;margin-right:auto}#app{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;align-items:start}#app>.card:first-child{grid-column:1/-1}}
 </style>
 </head>
@@ -55,6 +56,9 @@ function fixDb(){
   if(!Array.isArray(db.f))db.f=[];
   if(!Array.isArray(db.e))db.e=[];
   if(!db.s.tx)db.s.tx={m:'pct',v:0};
+  if(!Array.isArray(db.k))db.k=[];
+  if(!Array.isArray(db.v))db.v=[];
+  if(!Array.isArray(db.a))db.a=[];
   Object.values(db.p).forEach(p=>{if(p.cat&&!db.c.includes(p.cat))db.c.push(p.cat);if(p.max==null)p.max=0});
 }
 function need(){return Object.values(db.p).filter(p=>p.stock<=p.min)}
@@ -65,8 +69,8 @@ const money=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2800)}
 
-let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',dc='',gx=null,gd='';
-const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['cat','Categorias'],['pan','Painel'],['ges','Gestão'],['bk','Backup']];
+let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',dc='',gx=null,gd='',cart=[],ck=ckNew(),kv='',kx=null;
+const TABS=[['out','Vender'],['in','Entrada'],['prod','Produtos'],['cat','Categorias'],['cli','Clientes'],['pan','Painel'],['ges','Gestão'],['bk','Backup']];
 
 /* ---------- câmera ---------- */
 let stream=null,tm=null,zr=null,onCode=null;
@@ -94,11 +98,11 @@ function closeCam(){
 function got(c){closeCam();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
 
 /* ---------- navegação ---------- */
-function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';dc='';gx=null;gd='';render()}
+function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';dc='';gx=null;gd='';kv='';kx=null;render()}
 function render(){
   $('nav').innerHTML=TABS.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}</button>`).join('');
-  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='pan'?viewPan():tab==='ges'?viewGes():viewBk();
-  const n=need().length;$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
+  $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='cli'?viewCli():tab==='pan'?viewPan():tab==='ges'?viewGes():viewBk();
+  const n=need().length+overdue().length;$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
   const f=$('q');if(f&&matchMedia('(pointer:fine)').matches)f.focus();
 }
 
@@ -117,9 +121,10 @@ function viewMov(mode){
     <label>Quantidade</label><input id="qt" type="number" min="1" value="${mode==='in'&&buy(p)?buy(p):1}" inputmode="numeric">
     <label>${mode==='out'?'Preço de venda (unidade)':'Custo de compra (unidade)'}</label>
     <input id="pr" type="number" step="0.01" value="${mode==='out'?p.price:p.cost}" inputmode="decimal">
-    <button class="btn pri wide" onclick="confirmMov('${mode}')">Confirmar ${mode==='out'?'venda':'entrada'}</button>`;
+    <button class="btn pri wide" onclick="confirmMov('${mode}')">${mode==='out'?'Adicionar ao carrinho':'Confirmar entrada'}</button>`;
   }
   h+=`</section>`;
+  if(mode==='out'&&cart.length)h+=cartHTML();
   if(last){const p=db.p[last.c];h+=`<section class="card"><small>Última movimentação: ${last.ty==='out'?'venda':'entrada'} de ${last.q} × ${esc(p?p.name:last.c)}</small><br><button class="btn del" onclick="undo()">Desfazer última</button></section>`}
   return h;
 }
@@ -138,19 +143,21 @@ function confirmMov(mode){
   const p=db.p[sel];if(!p)return;
   const n=parseInt($('qt').value),u=parseFloat($('pr').value);
   if(!(n>0)||!(u>=0))return toast('Confira quantidade e valor');
-  if(mode==='out'){
-    if(n>p.stock)return toast('Estoque insuficiente: há '+p.stock+'. Registre a entrada antes.');
-    p.stock-=n;db.m.push({t:Date.now(),c:sel,ty:'out',q:n,u:u,cu:p.cost});
-  }else{
+  if(mode==='out')return addCart(p,n,u);
+  {
     const tot=p.stock*p.cost+n*u;p.stock+=n;
     p.cost=Math.round((tot/p.stock)*10000)/10000;
     db.m.push({t:Date.now(),c:sel,ty:'in',q:n,u:u});
   }
-  save();toast(mode==='out'?'Venda registrada':'Entrada registrada');sel=null;q='';list=[];if(cf)catPick(cf);else render();
+  save();toast('Entrada registrada');sel=null;q='';list=[];if(cf)catPick(cf);else render();
 }
 function undo(){
-  const m=db.m.pop();if(!m)return;
-  const p=db.p[m.c];if(p)p.stock+=m.ty==='out'?m.q:-m.q;
+  const m=db.m[db.m.length-1];if(!m)return;
+  if(m.s&&db.a.some(a=>a.sale===m.s&&a.pd))return toast('Há parcela paga desta venda. Não dá para desfazer.');
+  const ids=m.s?db.m.filter(x=>x.s===m.s):[m];
+  ids.forEach(x=>{const p=db.p[x.c];if(p)p.stock+=x.ty==='out'?x.q:-x.q});
+  db.m=db.m.filter(x=>!ids.includes(x));
+  if(m.s){db.v=db.v.filter(v=>v.id!==m.s);db.a=db.a.filter(a=>a.sale!==m.s)}
   save();toast('Movimentação desfeita');render();
 }
 
@@ -239,7 +246,9 @@ function viewPan(){
   <div class="grid"><div class="kpi"><small>Faturamento</small><b>${money(rev)}</b></div>
   <div class="kpi"><small>Lucro</small><b class="${lucro>=0?'ok':'bad'}">${money(lucro)}</b></div>
   <div class="kpi"><small>Itens vendidos</small><b>${itens}</b></div>
-  <div class="kpi"><small>Dinheiro em estoque (custo)</small><b>${money(vEst)}</b></div></div></section>
+  <div class="kpi"><small>Dinheiro em estoque (custo)</small><b>${money(vEst)}</b></div>
+  <div class="kpi"><small>A receber de clientes</small><b>${money(owed())}</b></div>
+  <div class="kpi"><small>Em atraso</small><b class="bad">${money(late())}</b></div></div></section>
   <section class="card"><h2>Mais vendidos</h2>${top.map(t=>`<div>${esc(db.p[t[0]]?db.p[t[0]].name:t[0])} <small>· ${t[1]} un.</small></div>`).join('')||'<p class="mu">Sem vendas no período.</p>'}</section>
   <section class="card"><h2>Repor</h2>${low.map(p=>`<div>${esc(p.name)} <small class="bad">· estoque ${p.stock}${buy(p)?` · comprar <b>${buy(p)}</b> un.`:' · defina o estoque ideal'}</small></div>`).join('')||'<p class="mu">Nada abaixo do mínimo.</p>'}${tot?`<p><small>Custo estimado da reposição: <b>${money(tot)}</b></small></p>`:''}
   <h3>Parados há 30 dias ou mais</h3>${idle.slice(0,10).map(p=>`<div>${esc(p.name)} <small>· ${p.stock} un.</small></div>`).join('')||'<p class="mu">Nenhum.</p>'}</section>`;
@@ -257,8 +266,9 @@ function result(p){
   const fixas=db.e.filter(e=>e.r).reduce((a,e)=>a+e.v,0)*k;
   const avul=db.e.filter(e=>!e.r&&e.t>=s).reduce((a,e)=>a+e.v,0);
   const imp=tx.m==='pct'?t.rev*tx.v/100:tx.v*k;
-  const desp=folha+fixas+avul+imp;
-  return Object.assign({},t,{folha:folha,fixas:fixas,avul:avul,imp:imp,desp:desp,liq:t.lucro-desp});
+  const taxa=db.v.filter(v=>v.t>=s).reduce((a,v)=>a+(v.fee||0),0);
+  const desp=folha+fixas+avul+imp+taxa;
+  return Object.assign({},t,{folha:folha,fixas:fixas,avul:avul,imp:imp,taxa:taxa,desp:desp,liq:t.lucro-desp});
 }
 const ld=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 function setTx(k,v){db.s.tx[k]=k==='v'?(parseFloat(v)||0):v;save();render()}
@@ -303,7 +313,7 @@ function viewGes(){
   <div class="kpi"><small>Lucro bruto</small><b>${money(r.lucro)}</b></div>
   <div class="kpi"><small>Despesas</small><b class="bad">${money(r.desp)}</b></div></div>
   <div class="kpi" style="margin-top:8px"><small>Sobra da loja (resultado)</small><b class="${r.liq>=0?'ok':'bad'}">${money(r.liq)}</b></div>
-  <p class="mu"><small>Funcionários ${money(r.folha)} · Fixas ${money(r.fixas)} · Avulsas ${money(r.avul)} · Imposto ${money(r.imp)}. Funcionários e despesas fixas são rateados pelo período.</small></p>
+  <p class="mu"><small>Funcionários ${money(r.folha)} · Fixas ${money(r.fixas)} · Avulsas ${money(r.avul)} · Imposto ${money(r.imp)} · Taxas de cartão ${money(r.taxa)}. Funcionários e despesas fixas são rateados pelo período.</small></p>
   <h3>Divisão da sobra</h3>
   <div class="g3"><div><label>Reposição %</label><input type="number" value="${S.r}" onchange="setPlan('r',this.value)"></div>
   <div><label>Caixa e reserva %</label><input type="number" value="${S.c}" onchange="setPlan('c',this.value)"></div>
@@ -316,6 +326,125 @@ function viewGes(){
   <section class="card"><h2>Imposto</h2><p class="mu" style="margin:0 0 8px"><small>Escolha como sua loja paga e confirme com seu contador.</small></p>
   <label>Forma de cobrança</label><select onchange="setTx('m',this.value)"><option value="pct" ${tx.m==='pct'?'selected':''}>Percentual sobre as vendas</option><option value="fix" ${tx.m==='fix'?'selected':''}>Valor fixo por mês</option></select>
   <label>${tx.m==='pct'?'Percentual (%)':'Valor por mês (R$)'}</label><input type="number" step="0.01" inputmode="decimal" value="${tx.v}" onchange="setTx('v',this.value)"></section>`;
+}
+
+/* ---------- carrinho e crediário ---------- */
+function ckNew(){return{pay:'v',cli:'',n:1,per:'m',due:'',fee:0,rep:false}}
+function ckSet(k,v){ck[k]=(k==='n'||k==='fee')?(parseFloat(v)||0):v;render()}
+function cartTotal(){return cart.reduce((a,i)=>a+i.q*i.u,0)}
+function firstDue(){const d=new Date();if(ck.per==='w')d.setDate(d.getDate()+7);else d.setMonth(d.getMonth()+1);return d.getTime()}
+function payInfo(){
+  const T=cartTotal(),n=Math.max(1,Math.floor(ck.n)||1),tx=ck.fee||0;
+  if(ck.pay==='c'&&tx>0&&tx<100)return{T:T,ch:ck.rep?T/(1-tx/100):T,exp:ck.rep?0:T*tx/100,n:n};
+  return{T:T,ch:T,exp:0,n:n};
+}
+function owed(cid){return db.a.filter(a=>!a.pd&&(!cid||a.cli===cid)).reduce((x,a)=>x+a.v,0)}
+function overdue(){const n=Date.now();return db.a.filter(a=>!a.pd&&a.due<n)}
+function late(){return overdue().reduce((x,a)=>x+a.v,0)}
+function addCart(p,n,u){
+  const have=cart.filter(i=>i.c===p.code).reduce((a,i)=>a+i.q,0);
+  if(have+n>p.stock)return toast('Estoque insuficiente: há '+p.stock+(have?' (já no carrinho: '+have+')':'')+'.');
+  cart.push({c:p.code,q:n,u:u});
+  toast('Adicionado ao carrinho');sel=null;q='';list=[];if(cf)catPick(cf);else render();
+}
+function cartDel(i){cart.splice(i,1);render()}
+function cartClear(){cart=[];ck=ckNew();render()}
+function cartHTML(){
+  const P=payInfo(),lab=ck.per==='w'?'semanal':'mensal';
+  const rows=cart.map((i,x)=>{const p=db.p[i.c];return `<div class="item"><b>${esc(p?p.name:i.c)}</b> <small>· ${i.q} × ${money(i.u)} = ${money(i.q*i.u)}</small><br><button class="btn del" style="margin-top:6px" onclick="cartDel(${x})">Remover</button></div>`}).join('');
+  let ex='';
+  if(ck.pay==='c')ex=`<label>Taxa da maquininha (%)</label><input type="number" step="0.01" inputmode="decimal" value="${ck.fee}" onchange="ckSet('fee',this.value)">
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${ck.rep?'checked':''} onchange="ckSet('rep',this.checked)"> Repassar a taxa ao cliente</label>
+  <p class="mu"><small>Cliente paga ${money(P.ch)}${P.exp?` · taxa absorvida ${money(P.exp)} (entra como despesa)`:''}</small></p>`;
+  if(ck.pay==='a')ex=`<label>Cliente</label><select onchange="ckSet('cli',this.value)"><option value="">Escolha o cliente</option>${db.k.map(c=>`<option value="${c.id}" ${ck.cli===c.id?'selected':''}>${esc(c.name)}${owed(c.id)?' (deve '+money(owed(c.id))+')':''}</option>`).join('')}</select>
+  <div class="grid"><div><label>Parcelas</label><input type="number" min="1" inputmode="numeric" value="${ck.n}" onchange="ckSet('n',this.value)"></div><div><label>Periodicidade</label><select onchange="ckSet('per',this.value)"><option value="m" ${ck.per==='m'?'selected':''}>Mensal</option><option value="w" ${ck.per==='w'?'selected':''}>Semanal</option></select></div></div>
+  <label>Primeiro vencimento</label><input type="date" value="${ck.due||ld(firstDue())}" onchange="ckSet('due',this.value)">
+  <p class="mu"><small>${P.n}× de ${money(P.T/P.n)} (${lab})</small></p>`;
+  return `<section class="card"><h2>Carrinho</h2>${rows}<div class="kpi"><small>Total</small><b>${money(P.T)}</b></div>
+  <label style="margin-top:8px">Forma de pagamento</label><select onchange="ckSet('pay',this.value)"><option value="v" ${ck.pay==='v'?'selected':''}>À vista (dinheiro, Pix, débito)</option><option value="c" ${ck.pay==='c'?'selected':''}>Cartão de crédito</option><option value="a" ${ck.pay==='a'?'selected':''}>Crediário (talão)</option></select>${ex}
+  <button class="btn pri wide" onclick="checkout()">Finalizar venda</button><button class="btn wide" onclick="cartClear()">Esvaziar carrinho</button></section>`;
+}
+function checkout(){
+  if(!cart.length)return;
+  const P=payInfo();
+  for(const c of new Set(cart.map(i=>i.c))){const p=db.p[c],qtd=cart.filter(i=>i.c===c).reduce((a,i)=>a+i.q,0);if(!p||qtd>p.stock)return toast('Estoque insuficiente: '+(p?p.name:c))}
+  let cli='';
+  if(ck.pay==='a'){
+    cli=ck.cli;if(!cli)return toast('Escolha o cliente');
+    const cl=db.k.find(x=>x.id===cli);
+    if(cl&&cl.lim>0&&owed(cli)+P.T>cl.lim)return toast('Passa do limite do cliente ('+money(cl.lim)+'). Deve '+money(owed(cli))+'.');
+  }
+  const id='v'+Date.now().toString(36),now=Date.now();
+  cart.forEach(i=>{const p=db.p[i.c];p.stock-=i.q;db.m.push({t:now,c:i.c,ty:'out',q:i.q,u:i.u,cu:p.cost,s:id})});
+  db.v.push({id:id,t:now,total:P.T,pay:ck.pay,cli:cli,fee:P.exp,items:cart.map(i=>({n:(db.p[i.c]||{}).name||i.c,q:i.q,u:i.u}))});
+  if(ck.pay==='a'){
+    const a=(ck.due||ld(firstDue())).split('-').map(Number),n=P.n,each=Math.round(P.T/n*100)/100;
+    for(let i=0;i<n;i++){
+      const t=new Date(a[0],a[1]-1,a[2],23,59,59);
+      if(ck.per==='w')t.setDate(t.getDate()+7*i);else t.setMonth(t.getMonth()+i);
+      db.a.push({id:id+'_'+i,sale:id,cli:cli,i:i+1,of:n,due:t.getTime(),v:i===n-1?Math.round((P.T-each*(n-1))*100)/100:each,pd:0});
+    }
+  }
+  save();toast('Venda registrada');cart=[];ck=ckNew();q='';sel=null;list=[];if(cf)catPick(cf);else render();
+}
+
+/* ---------- clientes ---------- */
+function payInst(id,on){const a=db.a.find(x=>x.id===id);if(!a)return;a.pd=on?Date.now():0;save();render()}
+function viewCli(){
+  if(kx)return cliForm();
+  if(kv&&db.k.find(c=>c.id===kv))return cliDetail(kv);
+  return `<section class="card"><h2>Clientes</h2>
+  <div class="grid"><div class="kpi"><small>A receber</small><b>${money(owed())}</b></div><div class="kpi"><small>Em atraso</small><b class="bad">${money(late())}</b></div></div>
+  <button class="btn pri wide" style="margin-top:10px" onclick="kx={id:''};render()">+ Cadastrar cliente</button>
+  ${db.k.map(c=>`<button class="item" data-i="${c.id}" onclick="kv=this.dataset.i;render()"><b>${esc(c.name)}</b> <small>${esc(c.tel||'')}</small><br><small>Deve ${money(owed(c.id))}${overdue().some(a=>a.cli===c.id)?' · <span class="bad">parcela em atraso</span>':''}</small></button>`).join('')||'<p class="mu">Nenhum cliente cadastrado.</p>'}</section>`;
+}
+function cliForm(){
+  const o=kx.id?db.k.find(c=>c.id===kx.id):{};
+  return `<section class="card"><h2>${kx.id?'Editar':'Novo'} cliente</h2>
+  <label>Nome</label><input id="k_n" value="${esc(o.name||'')}">
+  <label>Telefone</label><input id="k_t" type="tel" inputmode="tel" value="${esc(o.tel||'')}">
+  <label>Limite de crédito (R$, opcional)</label><input id="k_l" type="number" step="0.01" inputmode="decimal" value="${o.lim||''}">
+  <button class="btn pri wide" onclick="cliSave()">Salvar</button><button class="btn wide" onclick="kx=null;render()">Cancelar</button></section>`;
+}
+function cliSave(){
+  const name=$('k_n').value.trim();if(!name)return toast('Informe o nome');
+  const o={id:kx.id||('k'+Date.now().toString(36)),name:name,tel:$('k_t').value.trim(),lim:parseFloat($('k_l').value)||0};
+  const i=db.k.findIndex(c=>c.id===o.id);
+  if(i<0)db.k.push(o);else db.k[i]=o;
+  save();toast('Salvo');kx=null;render();
+}
+function cliDel(id){
+  if(owed(id))return toast('Cliente ainda deve. Receba as parcelas antes.');
+  db.k=db.k.filter(c=>c.id!==id);db.a=db.a.filter(a=>a.cli!==id);gd='';kv='';save();toast('Cliente excluído');render();
+}
+function extText(id){
+  const c=db.k.find(x=>x.id===id),fd=t=>new Date(t).toLocaleDateString('pt-BR');
+  const L=['EXTRATO - '+c.name,'Deve: '+money(owed(id)),'','PARCELAS'];
+  db.a.filter(a=>a.cli===id).sort((a,b)=>a.due-b.due).forEach(a=>L.push(a.i+'/'+a.of+' - '+money(a.v)+' - vence '+fd(a.due)+' - '+(a.pd?'paga em '+fd(a.pd):'em aberto')));
+  L.push('','COMPRAS');
+  db.v.filter(v=>v.cli===id).sort((a,b)=>a.t-b.t).forEach(v=>L.push(fd(v.t)+' - '+money(v.total)+' - '+v.items.map(i=>i.q+'x '+i.n).join(', ')));
+  return L.join('\n');
+}
+function cliCopy(){
+  const t=extText(kv),x=$('k_x');if(x)x.select();
+  try{navigator.clipboard.writeText(t).then(()=>toast('Extrato copiado')).catch(()=>toast('Texto selecionado. Copie manualmente'))}catch(e){toast('Texto selecionado. Copie manualmente')}
+}
+function cliDetail(id){
+  const c=db.k.find(x=>x.id===id),fd=t=>new Date(t).toLocaleDateString('pt-BR'),now=Date.now();
+  const st=a=>a.pd?`<span class="ok">paga em ${fd(a.pd)}</span>`:(a.due<now?'<span class="bad">em atraso</span>':'em aberto');
+  const rows=db.a.filter(a=>a.cli===id).sort((a,b)=>a.due-b.due).map(a=>`<div class="item"><b>Parcela ${a.i}/${a.of}</b> · ${money(a.v)}<br><small>Vence ${fd(a.due)} · ${st(a)}</small><div class="row np" style="margin:8px 0 0"><button class="btn ${a.pd?'':'pri'}" style="flex:1" data-i="${a.id}" onclick="payInst(this.dataset.i,${a.pd?'false':'true'})">${a.pd?'Desfazer pagamento':'Receber'}</button></div></div>`).join('')||'<p class="mu">Sem parcelas.</p>';
+  const buys=db.v.filter(v=>v.cli===id).sort((a,b)=>b.t-a.t).map(v=>`<div class="item"><b>${fd(v.t)}</b> · ${money(v.total)}<br><small>${v.items.map(i=>i.q+'× '+esc(i.n)).join(', ')}</small></div>`).join('')||'<p class="mu">Sem compras.</p>';
+  const dl=gd==='k'+id
+    ?`<button class="btn del" style="flex:1" data-i="${id}" onclick="cliDel(this.dataset.i)">Confirmar exclusão</button>`
+    :`<button class="btn del" style="flex:1" data-i="${id}" onclick="gd='k'+this.dataset.i;render()">Excluir</button>`;
+  return `<section class="card np"><button class="btn" onclick="kv='';render()">← Clientes</button></section>
+  <section class="card"><h2>${esc(c.name)}</h2><small>${esc(c.tel||'')}${c.lim?' · limite '+money(c.lim):''}</small>
+  <div class="grid" style="margin-top:8px"><div class="kpi"><small>Deve</small><b>${money(owed(id))}</b></div><div class="kpi"><small>Em atraso</small><b class="bad">${money(overdue().filter(a=>a.cli===id).reduce((x,a)=>x+a.v,0))}</b></div></div>
+  <div class="np"><div class="row" style="margin-top:10px"><button class="btn" style="flex:1" onclick="window.print()">Imprimir / PDF</button><button class="btn" style="flex:1" onclick="cliCopy()">Copiar extrato</button></div>
+  <textarea id="k_x" rows="5" readonly>${esc(extText(id))}</textarea>
+  <div class="row"><button class="btn" style="flex:1" data-i="${id}" onclick="kx={id:this.dataset.i};render()">Editar</button>${dl}</div></div></section>
+  <section class="card"><h2>Parcelas</h2>${rows}</section>
+  <section class="card"><h2>Compras</h2>${buys}</section>`;
 }
 
 /* ---------- backup ---------- */
