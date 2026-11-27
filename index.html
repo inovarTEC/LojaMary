@@ -93,7 +93,7 @@ function viewMov(mode){
   const last=db.m[db.m.length-1];
   let h=`<section class="card"><h2>${mode==='out'?'Registrar venda':'Registrar entrada'}</h2>
   <div class="row"><input id="q" placeholder="Código ou nome do produto" value="${esc(q)}" onkeydown="if(event.key==='Enter')find()"><button class="btn pri" onclick="find()">Buscar</button></div>
-  <button class="btn wide" onclick="openCam(c=>{q=c;find()})">📷 Escanear com a câmera</button>`;
+  <button class="btn wide" onclick="openCam(find)">📷 Escanear com a câmera</button>`;
   if(notfound)h+=`<p class="bad">Produto não cadastrado.</p><button class="btn wide" onclick="newProd('${esc(q).replace(/'/g,'')}')">Cadastrar este produto</button>`;
   list.forEach(p=>h+=`<button class="item" data-c="${esc(p.code)}" onclick="pick(this.dataset.c)"><b>${esc(p.name)}</b><br><small>Estoque: ${p.stock} · ${money(p.price)}</small></button>`);
   if(sel&&db.p[sel]){
@@ -108,10 +108,12 @@ function viewMov(mode){
   if(last){const p=db.p[last.c];h+=`<section class="card"><small>Última movimentação: ${last.ty==='out'?'venda':'entrada'} de ${last.q} × ${esc(p?p.name:last.c)}</small><br><button class="btn del" onclick="undo()">Desfazer última</button></section>`}
   return h;
 }
-function find(){
-  q=$('q')?$('q').value.trim():q;if(!q)return;
+function lookup(c){return [c,'0'+c,c.replace(/^0+/,'')].find(k=>db.p[k])}
+function find(c){
+  q=String(c!==undefined?c:($('q')?$('q').value:q)).trim();if(!q)return;
   sel=null;list=[];notfound=false;
-  if(db.p[q])sel=q;
+  const k=lookup(q);
+  if(k)sel=k;
   else{list=Object.values(db.p).filter(p=>p.name.toLowerCase().includes(q.toLowerCase())).slice(0,6);notfound=!list.length}
   render();
 }
