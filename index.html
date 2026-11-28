@@ -41,7 +41,7 @@ small,.mu{color:var(--mu);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--o
 .kpi{background:var(--bg);border-radius:10px;padding:10px}.kpi b{display:block;font-size:18px}
 .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 #cam{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px}
-#cam[hidden]{display:none}#vid{max-width:100%;max-height:70%;border-radius:12px}
+#cam[hidden]{display:none}#vid{display:block;max-width:100%;max-height:60vh;border-radius:12px}#camv{position:relative}#frm{position:absolute;left:8%;right:8%;top:36%;bottom:36%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.4);pointer-events:none}#camh{color:#fff;margin:0;font-size:14px}#cam .row{width:100%;max-width:420px;margin:0}#cam .row .btn{flex:1}#zm{width:80%;max-width:420px;margin:0}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:12px 14px;border-radius:10px;z-index:30;display:none;text-align:center}
 header{display:flex;align-items:center;justify-content:space-between}#bell{padding:8px 12px}#bn{background:var(--bad);color:#fff;border-radius:999px;font-size:12px;padding:1px 7px;margin-left:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.chip{padding:7px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--tx);font:inherit;font-size:14px}.chip.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
 @media print{header,nav,#sub,.np{display:none!important}body{background:#fff;color:#000}.card{border-color:#999;break-inside:avoid}#app{display:block!important}}
@@ -53,7 +53,11 @@ header{display:flex;align-items:center;justify-content:space-between}#bell{paddi
 <nav id="sub"></nav>
 <main id="app"></main>
 <nav id="nav"></nav>
-<div id="cam" hidden><video id="vid" playsinline muted></video><button class="btn" onclick="closeCam()">Fechar câmera</button></div>
+<div id="cam" hidden><div id="camv"><video id="vid" playsinline muted></video><div id="frm"></div></div>
+<p id="camh">Aponte para o código de barras</p>
+<input id="zm" type="range" hidden>
+<div class="row"><button id="tq" class="btn" hidden onclick="camTorch()">🔦</button><button class="btn" onclick="$('ph').click()">📸 Foto</button><button class="btn" onclick="closeCam()">Fechar</button></div>
+<input id="ph" type="file" accept="image/*" capture="environment" hidden onchange="camPhoto(this)"></div>
 <div id="toast"></div>
 <script>
 const K='estoque_loja_v1';
@@ -87,27 +91,64 @@ const GR=[['🛒','Vender',['out']],['📦','Estoque',['prod','cat','in']],['�
 const LBL={out:'Vender',in:'Entrada',prod:'Produtos',cat:'Categorias',pan:'Painel',his:'Histórico',vnd:'Vendas',ges:'Resultado',aj:'Ajustes',bk:'Backup'};
 
 /* ---------- câmera ---------- */
-let stream=null,tm=null,zr=null,onCode=null;
+let stream=null,tm=null,zr=null,onCode=null,trk=null,zt=null,zi=0,tqOn=false;
+const BC=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'],ZL=[2,3,1.5,4];
+function zxHints(){const m=new Map();m.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,BC.map(k=>ZXing.BarcodeFormat[k.toUpperCase()]));m.set(ZXing.DecodeHintType.TRY_HARDER,true);return m}
+function camFail(){closeCam();toast('Câmera indisponível. Digite o código ou tire uma foto.')}
+function camZoom(v){const z=$('zm'),c=Math.min(Math.max(v,+z.min),+z.max);z.value=c;if(trk)trk.applyConstraints({advanced:[{zoom:c}]}).catch(()=>{})}
+function camTorch(){tqOn=!tqOn;if(trk)trk.applyConstraints({advanced:[{torch:tqOn}]}).catch(()=>{})}
+async function camTune(){
+  trk=stream.getVideoTracks()[0];
+  const cp=(trk.getCapabilities&&trk.getCapabilities())||{};
+  try{if(cp.focusMode&&cp.focusMode.includes('continuous'))await trk.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  if(cp.zoom){const z=$('zm');z.min=cp.zoom.min;z.max=cp.zoom.max;z.step=cp.zoom.step||0.1;z.hidden=false;z.oninput=()=>{clearInterval(zt);camZoom(+z.value)};camZoom(ZL[0])}
+  $('tq').hidden=!cp.torch;
+}
 async function openCam(cb){
   onCode=cb;$('cam').hidden=false;
   try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    const v=$('vid');v.srcObject=stream;await v.play();await camTune();
+    zi=0;zt=setInterval(()=>{if(!$('zm').hidden){zi=(zi+1)%ZL.length;camZoom(ZL[zi])}},2500);
     if('BarcodeDetector' in window){
-      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
-      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-      const v=$('vid');v.srcObject=stream;await v.play();
-      const loop=async()=>{if(!stream)return;try{const r=await det.detect(v);if(r.length){got(r[0].rawValue);return}}catch(e){}tm=setTimeout(loop,200)};
+      const det=new BarcodeDetector({formats:BC});
+      const loop=async()=>{if(!stream)return;try{const r=await det.detect(v);if(r.length){got(r[0].rawValue);return}}catch(e){}tm=setTimeout(loop,150)};
       loop();
     }else if(window.ZXing){
-      zr=new ZXing.BrowserMultiFormatReader();
-      zr.decodeFromVideoDevice(null,'vid',r=>{if(r)got(r.getText())}).catch(()=>{closeCam();toast('Câmera indisponível. Digite o código.')});
+      zr=new ZXing.BrowserMultiFormatReader(zxHints());
+      zr.decodeFromStream(stream,v,r=>{if(r)got(r.getText())}).catch(camFail);
     }else throw 0;
-  }catch(e){closeCam();toast('Câmera indisponível. Digite o código.')}
+  }catch(e){camFail()}
 }
 function closeCam(){
-  clearTimeout(tm);
+  clearTimeout(tm);clearInterval(zt);zt=null;tqOn=false;trk=null;
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
   if(zr){try{zr.reset()}catch(e){}zr=null}
-  $('cam').hidden=true;
+  $('zm').hidden=true;$('tq').hidden=true;$('cam').hidden=true;
+}
+async function readCanvas(cv){
+  try{
+    if('BarcodeDetector' in window){const r=await new BarcodeDetector({formats:BC}).detect(cv);return r.length?r[0].rawValue:''}
+    if(window.ZXing){const r=await new ZXing.BrowserMultiFormatReader(zxHints()).decodeFromImageUrl(cv.toDataURL('image/jpeg',0.95));return r.getText()}
+  }catch(e){}
+  return '';
+}
+async function decodeImg(f){
+  const bm=await createImageBitmap(f),W=bm.width,H=bm.height;
+  const tries=[[0,0,W,H,'none'],[0,0,W,H,'grayscale(1) contrast(1.8)'],[W*.1,H*.25,W*.8,H*.5,'grayscale(1) contrast(1.8)']];
+  for(const [x,y,w,h,fl] of tries){
+    const sc=Math.min(1,2000/Math.max(w,h)),cv=document.createElement('canvas');
+    cv.width=Math.round(w*sc);cv.height=Math.round(h*sc);
+    const cx=cv.getContext('2d');cx.filter=fl;cx.drawImage(bm,x,y,w,h,0,0,cv.width,cv.height);
+    const c=await readCanvas(cv);if(c)return c;
+  }
+  return '';
+}
+async function camPhoto(inp){
+  const f=inp.files[0];inp.value='';if(!f)return;
+  toast('Lendo a foto...');
+  const c=await decodeImg(f);
+  if(c)got(c);else toast('Não consegui ler o código na foto. Chegue mais perto, com mais luz, ou digite o número.');
 }
 function got(c){closeCam();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
 
