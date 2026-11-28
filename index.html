@@ -41,7 +41,7 @@ small,.mu{color:var(--mu);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--o
 .kpi{background:var(--bg);border-radius:10px;padding:10px}.kpi b{display:block;font-size:18px}
 .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 #cam{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px}
-#cam[hidden]{display:none}#vid{max-width:100%;max-height:70%;border-radius:12px}
+#cam[hidden]{display:none}#vid{display:block;max-width:100%;max-height:60vh;border-radius:12px}#camv{position:relative}#frm{position:absolute;left:8%;right:8%;top:36%;bottom:36%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.4);pointer-events:none}#camh{color:#fff;margin:0;font-size:14px}#cam .row{width:100%;max-width:420px;margin:0}#cam .row .btn{flex:1}#zm{width:80%;max-width:420px;margin:0}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:12px 14px;border-radius:10px;z-index:30;display:none;text-align:center}
 header{display:flex;align-items:center;justify-content:space-between}#bell{padding:8px 12px}#bn{background:var(--bad);color:#fff;border-radius:999px;font-size:12px;padding:1px 7px;margin-left:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.chip{padding:7px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--tx);font:inherit;font-size:14px}.chip.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
 @media print{header,nav,#sub,.np{display:none!important}body{background:#fff;color:#000}.card{border-color:#999;break-inside:avoid}#app{display:block!important}}
@@ -53,7 +53,11 @@ header{display:flex;align-items:center;justify-content:space-between}#bell{paddi
 <nav id="sub"></nav>
 <main id="app"></main>
 <nav id="nav"></nav>
-<div id="cam" hidden><video id="vid" playsinline muted></video><button class="btn" onclick="closeCam()">Fechar câmera</button></div>
+<div id="cam" hidden><div id="camv"><video id="vid" playsinline muted></video><div id="frm"></div></div>
+<p id="camh">Aponte para o código de barras</p>
+<input id="zm" type="range" hidden>
+<div class="row"><button id="tq" class="btn" hidden onclick="camTorch()">🔦</button><button class="btn" onclick="$('ph').click()">📸 Foto</button><button class="btn" onclick="closeCam()">Fechar</button></div>
+<input id="ph" type="file" accept="image/*" capture="environment" hidden onchange="camPhoto(this)"></div>
 <div id="toast"></div>
 <script>
 const K='estoque_loja_v1';
@@ -87,29 +91,76 @@ const GR=[['🛒','Vender',['out']],['📦','Estoque',['prod','cat','in']],['�
 const LBL={out:'Vender',in:'Entrada',prod:'Produtos',cat:'Categorias',pan:'Painel',his:'Histórico',vnd:'Vendas',ges:'Resultado',aj:'Ajustes',bk:'Backup'};
 
 /* ---------- câmera ---------- */
-let stream=null,tm=null,zr=null,onCode=null;
+let stream=null,tm=null,zr=null,onCode=null,trk=null,zt=null,zi=0,tqOn=false,lastC='',lastT=0,lastN=0,skipC='',skipT=0;
+const BC=['ean_13','ean_8','upc_a','code_128'],ZL=[2,3,1.5,4];
+const zxFmt=r=>ZXing.BarcodeFormat[r.getBarcodeFormat()].toLowerCase();
+function eanOk(c){const d=c.split('').map(Number),k=d.pop();return (10-d.reverse().reduce((t,x,i)=>t+x*(i%2?1:3),0)%10)%10===k}
+function codeOk(c,f){if(f==='code_128')return c.length>=4;return /^\d+$/.test(c)&&c.length===({ean_13:13,ean_8:8,upc_a:12}[f]||0)&&eanOk(c)}
+function camRead(c,f){
+  const n=Date.now();
+  if(!codeOk(c,f)||(c===skipC&&n-skipT<4000))return false;
+  lastN=c===lastC&&n-lastT<1500?lastN+1:1;lastC=c;lastT=n;
+  if(lastN<2)return false;
+  got(c);return true;
+}
+function zxHints(){const m=new Map();m.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,BC.map(k=>ZXing.BarcodeFormat[k.toUpperCase()]));m.set(ZXing.DecodeHintType.TRY_HARDER,true);return m}
+function camFail(){closeCam();toast('Câmera indisponível. Digite o código ou tire uma foto.')}
+function camZoom(v){const z=$('zm'),c=Math.min(Math.max(v,+z.min),+z.max);z.value=c;if(trk)trk.applyConstraints({advanced:[{zoom:c}]}).catch(()=>{})}
+function camTorch(){tqOn=!tqOn;if(trk)trk.applyConstraints({advanced:[{torch:tqOn}]}).catch(()=>{})}
+async function camTune(){
+  trk=stream.getVideoTracks()[0];
+  const cp=(trk.getCapabilities&&trk.getCapabilities())||{};
+  try{if(cp.focusMode&&cp.focusMode.includes('continuous'))await trk.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  if(cp.zoom){const z=$('zm');z.min=cp.zoom.min;z.max=cp.zoom.max;z.step=cp.zoom.step||0.1;z.hidden=false;z.oninput=()=>{clearInterval(zt);camZoom(+z.value)};camZoom(ZL[0])}
+  $('tq').hidden=!cp.torch;
+}
 async function openCam(cb){
-  onCode=cb;$('cam').hidden=false;
+  onCode=cb;lastC='';lastN=0;$('cam').hidden=false;
   try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    const v=$('vid');v.srcObject=stream;await v.play();await camTune();
+    zi=0;zt=setInterval(()=>{if(!$('zm').hidden){zi=(zi+1)%ZL.length;camZoom(ZL[zi])}},2500);
     if('BarcodeDetector' in window){
-      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
-      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-      const v=$('vid');v.srcObject=stream;await v.play();
-      const loop=async()=>{if(!stream)return;try{const r=await det.detect(v);if(r.length){got(r[0].rawValue);return}}catch(e){}tm=setTimeout(loop,200)};
+      const det=new BarcodeDetector({formats:BC});
+      const loop=async()=>{if(!stream)return;try{const r=await det.detect(v);if(r.some(b=>camRead(b.rawValue,b.format)))return;}catch(e){}tm=setTimeout(loop,150)};
       loop();
     }else if(window.ZXing){
-      zr=new ZXing.BrowserMultiFormatReader();
-      zr.decodeFromVideoDevice(null,'vid',r=>{if(r)got(r.getText())}).catch(()=>{closeCam();toast('Câmera indisponível. Digite o código.')});
+      zr=new ZXing.BrowserMultiFormatReader(zxHints());
+      zr.decodeFromStream(stream,v,r=>{if(r)camRead(r.getText(),zxFmt(r))}).catch(camFail);
     }else throw 0;
-  }catch(e){closeCam();toast('Câmera indisponível. Digite o código.')}
+  }catch(e){camFail()}
 }
 function closeCam(){
-  clearTimeout(tm);
+  clearTimeout(tm);clearInterval(zt);zt=null;tqOn=false;trk=null;
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
   if(zr){try{zr.reset()}catch(e){}zr=null}
-  $('cam').hidden=true;
+  $('zm').hidden=true;$('tq').hidden=true;$('cam').hidden=true;
 }
-function got(c){closeCam();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
+async function readCanvas(cv){
+  try{
+    if('BarcodeDetector' in window){const b=(await new BarcodeDetector({formats:BC}).detect(cv)).find(x=>codeOk(x.rawValue,x.format));return b?b.rawValue:''}
+    if(window.ZXing){const r=await new ZXing.BrowserMultiFormatReader(zxHints()).decodeFromImageUrl(cv.toDataURL('image/jpeg',0.95));return codeOk(r.getText(),zxFmt(r))?r.getText():''}
+  }catch(e){}
+  return '';
+}
+async function decodeImg(f){
+  const bm=await createImageBitmap(f),W=bm.width,H=bm.height;
+  const tries=[[0,0,W,H,'none'],[0,0,W,H,'grayscale(1) contrast(1.8)'],[W*.1,H*.25,W*.8,H*.5,'grayscale(1) contrast(1.8)']];
+  for(const [x,y,w,h,fl] of tries){
+    const sc=Math.min(1,2000/Math.max(w,h)),cv=document.createElement('canvas');
+    cv.width=Math.round(w*sc);cv.height=Math.round(h*sc);
+    const cx=cv.getContext('2d');cx.filter=fl;cx.drawImage(bm,x,y,w,h,0,0,cv.width,cv.height);
+    const c=await readCanvas(cv);if(c)return c;
+  }
+  return '';
+}
+async function camPhoto(inp){
+  const f=inp.files[0];inp.value='';if(!f)return;
+  toast('Lendo a foto...');
+  const c=await decodeImg(f);
+  if(c)got(c);else toast('Não consegui ler o código na foto. Chegue mais perto, com mais luz, ou digite o número.');
+}
+function got(c){closeCam();skipC=c;skipT=Date.now();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
 
 /* ---------- navegação ---------- */
 function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';gx=null;gd='';kv='';kx=null;rcp='';pq='';pm=20;cq='';cm=20;vf='';vd='';vm=20;scrollTo(0,0);render()}
@@ -126,8 +177,8 @@ function render(){
 function viewMov(mode){
   const last=db.m[db.m.length-1];
   let h=`${mode==='out'&&rcp?recHTML(rcp):''}<section class="card"><h2>${mode==='out'?'Registrar venda':'Registrar entrada'}</h2>
-  <div class="row"><input id="q" placeholder="Código ou nome do produto" value="${esc(q)}" onkeydown="if(event.key==='Enter')find()"><button class="btn pri" onclick="find()">Buscar</button></div>
-  <button class="btn wide" onclick="openCam(find)">📷 Escanear com a câmera</button>
+  <div class="row"><input id="q" placeholder="Código ou nome do produto" value="${esc(q)}" onkeydown="if(event.key==='Enter')buscar()"><button class="btn pri" onclick="buscar()">Buscar</button></div>
+  <button class="btn wide" onclick="openCam(buscar)">📷 Escanear com a câmera</button>
   <select onchange="catPick(this.value)"><option value="">Ver produtos por categoria...</option>${db.c.map(c=>`<option value="${esc(c)}" ${cf===c?'selected':''}>${esc(c)}</option>`).join('')}</select>${mode==='out'?`<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" style="width:auto;margin:0" ${qk?'checked':''} onchange="qk=this.checked;render()"> Escanear já adiciona 1 unidade ao carrinho</label>`:''}`;
   if(notfound)h+=`<p class="bad">Produto não cadastrado.</p><button class="btn wide" onclick="newProd('${esc(q).replace(/'/g,'')}')">Cadastrar este produto</button>`;
   list.forEach(p=>h+=`<button class="item" data-c="${esc(p.code)}" onclick="pick(this.dataset.c)"><b>${esc(p.name)}</b><br><small>Estoque: ${p.stock} · ${money(p.price)}</small></button>`);
@@ -146,7 +197,7 @@ function viewMov(mode){
   return h;
 }
 function lookup(c){return [c,'0'+c,c.replace(/^0+/,'')].find(k=>db.p[k])}
-function find(c){
+function buscar(c){
   q=String(c!==undefined?c:($('q')?$('q').value:q)).trim();if(!q)return;
   sel=null;list=[];notfound=false;
   cf='';const k=lookup(q);
@@ -162,11 +213,9 @@ function confirmMov(mode){
   const n=parseInt($('qt').value),u=parseFloat($('pr').value);
   if(!(n>0)||!(u>=0))return toast('Confira quantidade e valor');
   if(mode==='out')return addCart(p,n,u);
-  {
-    const tot=p.stock*p.cost+n*u;p.stock+=n;
-    p.cost=Math.round((tot/p.stock)*10000)/10000;
-    db.m.push({t:Date.now(),c:sel,ty:'in',q:n,u:u});
-  }
+  const tot=p.stock*p.cost+n*u;p.stock+=n;
+  p.cost=Math.round((tot/p.stock)*10000)/10000;
+  db.m.push({t:Date.now(),c:sel,ty:'in',q:n,u:u});
   save();toast('Entrada registrada');sel=null;q='';list=[];if(cf)catPick(cf);else render();
 }
 function undo(){
@@ -196,7 +245,7 @@ function viewProd(){
     <div><label>Avisar quando chegar a</label><input id="pmin" type="number" value="${p.min}" inputmode="numeric"></div>
     <div><label>Estoque ideal (quanto quero ter)</label><input id="pmax" type="number" value="${p.max||0}" inputmode="numeric"></div></div>
     <p class="mu" style="margin:0 0 10px"><small>Exemplo: ideal 100 e aviso em 50. Ao chegar em 50, o app manda comprar 50.</small></p>
-    ${n?'':(gd==='p'+edit?`<button class="btn del wide" onclick="delProd()">Confirmar exclusão</button>`:`<button class="btn del wide" onclick="gd='p'+edit;render()">Excluir produto</button>`)}
+    ${n?'':`<div class="row">${del2('p'+edit,'delProd',[])}</div>`}
     <div class="bar"><button class="btn pri" style="flex:1" onclick="saveProd()">Salvar</button><button class="btn" style="flex:1" onclick="go('prod')">Cancelar</button></div></section>`;
   }
   const ps=Object.values(db.p).filter(p=>(!pfc||p.cat===pfc)&&(!pq||(p.name+' '+p.code).toLowerCase().includes(pq.toLowerCase()))).sort((a,b)=>a.name.localeCompare(b.name));
@@ -219,8 +268,7 @@ function delProd(){delete db.p[edit];save();go('prod')}
 function viewCat(){
   const cnt=c=>Object.values(db.p).filter(p=>p.cat===c).length;
   const act=c=>rc===c?`<div class="row" style="margin:8px 0 0"><input id="rn" value="${esc(c)}"><button class="btn pri" data-c="${esc(c)}" onclick="renCat(this.dataset.c)">Salvar</button></div>`
-    :gd==='c'+c?`<div class="row" style="margin:8px 0 0"><button class="btn del" style="flex:1" data-c="${esc(c)}" onclick="delCat(this.dataset.c)">Confirmar exclusão</button><button class="btn" style="flex:1" onclick="gd='';render()">Cancelar</button></div>`
-    :`<div class="row" style="margin:8px 0 0"><button class="btn" style="flex:1" data-c="${esc(c)}" onclick="rc=this.dataset.c;render()">Renomear</button><button class="btn del" style="flex:1" data-c="${esc(c)}" onclick="gd='c'+this.dataset.c;render()">Excluir</button></div>`;
+    :`<div class="row" style="margin:8px 0 0">${gd==='c'+c?'':`<button class="btn" style="flex:1" data-c="${esc(c)}" onclick="rc=this.dataset.c;render()">Renomear</button>`}${del2('c'+c,'delCat',[c])}</div>`;
   return `<section class="card"><h2>Categorias</h2>
   <div class="row"><input id="nc" placeholder="Nova categoria (ex.: Brinquedos para criança)" onkeydown="if(event.key==='Enter')addCat()"><button class="btn pri" onclick="addCat()">Criar</button></div>
   ${db.c.map(c=>`<div class="item"><b>${esc(c)}</b> <small>· ${cnt(c)} produtos</small>${act(c)}</div>`).join('')||'<p class="mu">Nenhuma categoria ainda. Crie a primeira.</p>'}</section>`;
@@ -305,9 +353,7 @@ function gSave(){
 }
 function gItem(k,o){
   const sub=k==='f'?[o.days,(o.h1||o.h2)?(o.h1||'')+'–'+(o.h2||''):''].filter(Boolean).join(' · '):(o.r?'Fixa mensal':'Avulsa em '+fd(o.t));
-  const acts=gd===k+o.id
-    ?`<button class="btn del" style="flex:1" data-k="${k}" data-i="${o.id}" onclick="gRemove(this.dataset.k,this.dataset.i)">Confirmar exclusão</button><button class="btn" style="flex:1" onclick="gd='';render()">Cancelar</button>`
-    :`<button class="btn" style="flex:1" data-k="${k}" data-i="${o.id}" onclick="gEdit(this.dataset.k,this.dataset.i)">Editar</button><button class="btn del" style="flex:1" data-k="${k}" data-i="${o.id}" onclick="gd=this.dataset.k+this.dataset.i;render()">Excluir</button>`;
+  const key=k+o.id,acts=(gd===key?'':`<button class="btn" style="flex:1" data-k="${k}" data-i="${o.id}" onclick="gEdit(this.dataset.k,this.dataset.i)">Editar</button>`)+del2(key,'gRemove',[k,o.id]);
   return `<div class="item"><b>${esc(o.name)}</b> <small>· ${money(o.v)}${k==='f'||o.r?'/mês':''}</small><br><small>${esc(sub)}</small><div class="row" style="margin:8px 0 0">${acts}</div></div>`;
 }
 function gForm(){
@@ -359,16 +405,17 @@ function ckSet(k,v){
 function cartDisc(T){const S=db.s;const d=ck.dv==null?(ck.pay==='v'?T*(S.dv||0)/100:0):(ck.dk==='%'?T*ck.dv/100:ck.dv);return Math.min(Math.max(d,0),T)}
 function defRate(){const m=db.s.mq;if(m.mode==='tab'){const b=m.b.find(x=>x.n===ck.band);return b?(b.r[Math.max(1,Math.floor(ck.n)||1)-1]||0):0}return m.u||0}
 function ckRate(){return ck.fee!=null?ck.fee:defRate()}
+function inCart(c){return cart.filter(i=>i.c===c).reduce((a,i)=>a+i.q,0)}
+function stockOk(p,n){const h=inCart(p.code);if(h+n<=p.stock)return true;toast('Estoque insuficiente: há '+p.stock+(h?' (já no carrinho: '+h+')':'')+'.');return false}
 function quickAdd(k,cam){
-  const p=db.p[k],have=cart.filter(i=>i.c===k).reduce((a,i)=>a+i.q,0);
-  q='';
-  if(have+1>p.stock){toast('Estoque insuficiente: há '+p.stock+'.');render();return}
+  const p=db.p[k];q='';
+  if(!stockOk(p,1)){render();return}
   const it=cart.find(i=>i.c===k);
   if(it)it.q+=1;else cart.push({c:k,q:1,u:p.price});
-  toast(p.name+' ('+(have+1)+')');render();
-  if(cam)setTimeout(()=>{if(tab==='out'&&qk&&$('cam').hidden)openCam(find)},1200);
+  toast(p.name+' ('+inCart(k)+')');render();
+  if(cam)setTimeout(()=>{if(tab==='out'&&qk&&$('cam').hidden)openCam(buscar)},1200);
 }
-function cartQty(i,d){const it=cart[i],p=db.p[it.c],tot=cart.filter(x=>x.c===it.c).reduce((a,x)=>a+x.q,0);if(d>0&&p&&tot+1>p.stock)return toast('Estoque insuficiente: há '+p.stock+'.');it.q+=d;if(it.q<1)cart.splice(i,1);render()}
+function cartQty(i,d){const it=cart[i],p=db.p[it.c];if(d>0&&p&&!stockOk(p,1))return;it.q+=d;if(it.q<1)cart.splice(i,1);render()}
 function cartTotal(){return cart.reduce((a,i)=>a+i.q*i.u,0)}
 function firstDue(){const d=new Date();if(ck.per==='w')d.setDate(d.getDate()+7);else d.setMonth(d.getMonth()+1);return d.getTime()}
 function payInfo(){
@@ -382,8 +429,7 @@ function owed(cid){return db.a.filter(a=>!a.pd&&(!cid||a.cli===cid)).reduce((x,a
 function overdue(){const n=Date.now();return db.a.filter(a=>!a.pd&&a.due<n)}
 function late(){return overdue().reduce((x,a)=>x+a.v,0)}
 function addCart(p,n,u){
-  const have=cart.filter(i=>i.c===p.code).reduce((a,i)=>a+i.q,0);
-  if(have+n>p.stock)return toast('Estoque insuficiente: há '+p.stock+(have?' (já no carrinho: '+have+')':'')+'.');
+  if(!stockOk(p,n))return;
   cart.push({c:p.code,q:n,u:u});
   toast('Adicionado ao carrinho');sel=null;q='';list=[];if(cf)catPick(cf);else render();
 }
@@ -410,11 +456,11 @@ function cartHTML(){
 function checkout(){
   if(!cart.length)return;
   const P=payInfo();
-  for(const c of new Set(cart.map(i=>i.c))){const p=db.p[c],qtd=cart.filter(i=>i.c===c).reduce((a,i)=>a+i.q,0);if(!p||qtd>p.stock)return toast('Estoque insuficiente: '+(p?p.name:c))}
+  for(const c of new Set(cart.map(i=>i.c))){const p=db.p[c];if(!p||inCart(c)>p.stock)return toast('Estoque insuficiente: '+(p?p.name:c))}
   let cli='';
   if(ck.pay==='a'){
     cli=ck.cli;if(!cli)return toast('Escolha o cliente');
-    const cl=db.k.find(x=>x.id===cli);
+    const cl=cliBy(cli);
     if(cl&&cl.lim>0&&owed(cli)+P.fin>cl.lim)return toast('Passa do limite do cliente ('+money(cl.lim)+'). Deve '+money(owed(cli))+'.');
   }
   const id='v'+Date.now().toString(36),now=Date.now();
@@ -434,9 +480,10 @@ function checkout(){
 
 /* ---------- clientes ---------- */
 function payInst(id,on){const a=db.a.find(x=>x.id===id);if(!a)return;a.pd=on?Date.now():0;save();render()}
+function cliBy(id){return db.k.find(c=>c.id===id)}
 function viewCli(){
   if(kx)return cliForm();
-  if(kv&&db.k.find(c=>c.id===kv))return cliDetail(kv);
+  if(kv&&cliBy(kv))return cliDetail(kv);
   const cl=db.k.filter(c=>!cq||c.name.toLowerCase().includes(cq.toLowerCase()));
   return `<section class="card"><h2>Clientes (${cl.length})</h2>
   <div class="grid"><div class="kpi"><small>A receber</small><b>${money(owed())}</b></div><div class="kpi"><small>Em atraso</small><b class="bad">${money(late())}</b></div></div>
@@ -445,7 +492,7 @@ function viewCli(){
   ${cl.slice(0,cm).map(c=>`<button class="item" data-i="${c.id}" onclick="kv=this.dataset.i;render()"><b>${esc(c.name)}</b> <small>${esc(c.tel||'')}</small><br><small>Deve ${money(owed(c.id))}${overdue().some(a=>a.cli===c.id)?' · <span class="bad">parcela em atraso</span>':soon().some(a=>a.cli===c.id)?' · vence em breve':''}</small></button>`).join('')||'<p class="mu">Nenhum cliente cadastrado.</p>'}${cl.length>cm?`<button class="btn wide" onclick="cm+=20;render()">Ver mais (${cl.length-cm})</button>`:''}</section>`;
 }
 function cliForm(){
-  const o=kx.id?db.k.find(c=>c.id===kx.id):{};
+  const o=kx.id?cliBy(kx.id):{};
   return `<section class="card"><h2>${kx.id?'Editar':'Novo'} cliente</h2>
   <label>Nome</label><input id="k_n" value="${esc(o.name||'')}">
   <label>Telefone</label><input id="k_t" type="tel" inputmode="tel" value="${esc(o.tel||'')}">
@@ -464,7 +511,7 @@ function cliDel(id){
   db.k=db.k.filter(c=>c.id!==id);db.a=db.a.filter(a=>a.cli!==id);gd='';kv='';save();toast('Cliente excluído');render();
 }
 function extText(id){
-  const c=db.k.find(x=>x.id===id);
+  const c=cliBy(id);
   const L=['EXTRATO - '+c.name,'Deve: '+money(owed(id)),'','PARCELAS'];
   db.a.filter(a=>a.cli===id).sort((a,b)=>a.due-b.due).forEach(a=>L.push(a.i+'/'+a.of+' - '+money(a.v)+' - vence '+fd(a.due)+' - '+(a.pd?'paga em '+fd(a.pd):'em aberto')));
   L.push('','COMPRAS');
@@ -473,20 +520,17 @@ function extText(id){
 }
 function cliCopy(){const x=$('k_x');if(x)x.select();copyTxt(extText(kv),'Extrato copiado')}
 function cliDetail(id){
-  const c=db.k.find(x=>x.id===id),now=Date.now();
+  const c=cliBy(id),now=Date.now();
   const st=a=>a.pd?`<span class="ok">paga em ${fd(a.pd)}</span>`:(a.due<now?'<span class="bad">em atraso</span>':'em aberto');
   const rows=db.a.filter(a=>a.cli===id).sort((a,b)=>a.due-b.due).map(a=>`<div class="item"><b>Parcela ${a.i}/${a.of}</b> · ${money(a.v)}<br><small>Vence ${fd(a.due)} · ${st(a)}</small><div class="row np" style="margin:8px 0 0"><button class="btn ${a.pd?'':'pri'}" style="flex:1" data-i="${a.id}" onclick="payInst(this.dataset.i,${a.pd?'false':'true'})">${a.pd?'Desfazer pagamento':'Receber'}</button></div></div>`).join('')||'<p class="mu">Sem parcelas.</p>';
   const buys=db.v.filter(v=>v.cli===id).sort((a,b)=>b.t-a.t).map(v=>`<div class="item"><b>${fd(v.t)}</b> · ${money(v.total)}<br><small>${itx(v)}</small><div class="np"><button class="btn" style="margin-top:6px" data-i="${v.id}" onclick="showRec(this.dataset.i)">Comprovante</button></div></div>`).join('')||'<p class="mu">Sem compras.</p>';
-  const dl=gd==='k'+id
-    ?`<button class="btn del" style="flex:1" data-i="${id}" onclick="cliDel(this.dataset.i)">Confirmar exclusão</button>`
-    :`<button class="btn del" style="flex:1" data-i="${id}" onclick="gd='k'+this.dataset.i;render()">Excluir</button>`;
   return `<section class="card np"><button class="btn" onclick="kv='';render()">← Clientes</button></section>
   <section class="card"><h2>${esc(c.name)}</h2><small>${esc(c.tel||'')}${c.lim?' · limite '+money(c.lim):''}</small>
   <div class="grid" style="margin-top:8px"><div class="kpi"><small>Deve</small><b>${money(owed(id))}</b></div><div class="kpi"><small>Em atraso</small><b class="bad">${money(overdue().filter(a=>a.cli===id).reduce((x,a)=>x+a.v,0))}</b></div></div>
   <div class="np"><div class="row" style="margin-top:10px"><button class="btn" style="flex:1" onclick="window.print()">Imprimir / PDF</button><button class="btn" style="flex:1" onclick="cliCopy()">Copiar extrato</button></div>
   <div class="row"><button class="btn" style="flex:1" data-i="${id}" onclick="extWa(this.dataset.i)">Enviar extrato</button><button class="btn" style="flex:1" data-i="${id}" onclick="cobWa(this.dataset.i)">Cobrar pelo WhatsApp</button></div>
   <textarea id="k_x" rows="5" readonly>${esc(extText(id))}</textarea>
-  <div class="row"><button class="btn" style="flex:1" data-i="${id}" onclick="kx={id:this.dataset.i};render()">Editar</button>${dl}</div></div></section>
+  <div class="row"><button class="btn" style="flex:1" data-i="${id}" onclick="kx={id:this.dataset.i};render()">Editar</button>${del2('k'+id,'cliDel',[id])}</div></div></section>
   <section class="card"><h2>Parcelas</h2>${rows}</section>
   <section class="card"><h2>Compras</h2>${buys}</section>`;
 }
@@ -556,10 +600,10 @@ function soon(){const n=Date.now();return db.a.filter(a=>!a.pd&&a.due>=n&&a.due<
 function cobHTML(){
   const L=overdue().sort((a,b)=>a.due-b.due).map(a=>[a,1]).concat(soon().sort((a,b)=>a.due-b.due).map(a=>[a,0]));
   if(!L.length)return '';
-  return `<section class="card"><h2>Cobrar</h2>${L.map(([a,l])=>{const c=db.k.find(x=>x.id===a.cli);return `<button class="item" data-i="${a.cli}" onclick="openCli(this.dataset.i)"><b>${esc(c?c.name:'Cliente')}</b> · ${money(a.v)}<br><small class="${l?'bad':''}">${l?'Atrasada desde ':'Vence em '}${fd(a.due)}</small></button>`}).join('')}</section>`;
+  return `<section class="card"><h2>Cobrar</h2>${L.map(([a,l])=>{const c=cliBy(a.cli);return `<button class="item" data-i="${a.cli}" onclick="openCli(this.dataset.i)"><b>${esc(c?c.name:'Cliente')}</b> · ${money(a.v)}<br><small class="${l?'bad':''}">${l?'Atrasada desde ':'Vence em '}${fd(a.due)}</small></button>`}).join('')}</section>`;
 }
 function cobText(id){
-  const c=db.k.find(x=>x.id===id);
+  const c=cliBy(id);
   const L=['Olá, '+c.name+'! Passando para lembrar das parcelas em aberto:',''];
   db.a.filter(a=>a.cli===id&&!a.pd).sort((a,b)=>a.due-b.due).forEach(a=>L.push('Parcela '+a.i+'/'+a.of+' - '+money(a.v)+' - vence '+fd(a.due)));
   L.push('','Total em aberto: '+money(owed(id)),'Obrigado!');
@@ -571,7 +615,7 @@ function waSend(text,tel){
   if(!w)copyTxt(text,'WhatsApp indisponível aqui. Texto copiado, cole na conversa.');
 }
 function recText(v){
-  const c=db.k.find(x=>x.id===v.cli),pn=PAY[v.pay];
+  const c=cliBy(v.cli),pn=PAY[v.pay];
   const L=[db.s.sn||'Loja','COMPROVANTE DE COMPRA (sem valor fiscal)',ft(v.t),''];
   if(c)L.push('Cliente: '+c.name,'');
   v.items.forEach(i=>L.push(i.q+'x '+i.n+' - '+money(i.q*i.u)));
@@ -591,9 +635,9 @@ function recHTML(id){
   <button class="btn pri wide" data-i="${id}" onclick="recWa(this.dataset.i)">Enviar pelo WhatsApp</button><button class="btn wide" onclick="rcp='';render()">Fechar</button></div></section>`;
 }
 function recCopy(id){const v=db.v.find(x=>x.id===id);if(v)copyTxt(recText(v),'Comprovante copiado')}
-function recWa(id){const v=db.v.find(x=>x.id===id);if(!v)return;const c=db.k.find(x=>x.id===v.cli);waSend(recText(v),c&&c.tel)}
-function extWa(id){const c=db.k.find(x=>x.id===id);if(c)waSend(extText(id),c.tel)}
-function cobWa(id){const c=db.k.find(x=>x.id===id);if(c)waSend(cobText(id),c.tel)}
+function recWa(id){const v=db.v.find(x=>x.id===id);if(!v)return;const c=cliBy(v.cli);waSend(recText(v),c&&c.tel)}
+function extWa(id){const c=cliBy(id);if(c)waSend(extText(id),c.tel)}
+function cobWa(id){const c=cliBy(id);if(c)waSend(cobText(id),c.tel)}
 function setMq(k,v){db.s.mq[k]=k==='mode'?v:(parseFloat(v)||0);save();render()}
 function setS(k,v){db.s[k]=k==='sn'?v.trim():(parseFloat(v)||0);save();if(k!=='sn')render()}
 function addBand(){
@@ -607,7 +651,7 @@ function viewAj(){
   const S=db.s,m=S.mq;
   const bands=m.b.map((b,i)=>`<div class="item"><b>${esc(b.n)}</b> <small>· taxa (%) por número de parcelas</small>
   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px">${b.r.map((r,j)=>`<div><label>${j+1}x</label><input type="number" step="0.01" inputmode="decimal" value="${r}" onchange="setBand(${i},${j},this.value)"></div>`).join('')}</div>
-  <div class="row" style="margin:6px 0 0">${gd==='b'+i?`<button class="btn del" style="flex:1" onclick="delBand(${i})">Confirmar exclusão</button><button class="btn" style="flex:1" onclick="gd='';render()">Cancelar</button>`:`<button class="btn del" style="flex:1" onclick="gd='b${i}';render()">Excluir bandeira</button>`}</div></div>`).join('');
+  <div class="row" style="margin:6px 0 0">${del2('b'+i,'delBand',[i],'Excluir bandeira')}</div></div>`).join('');
   return `<section class="card"><h2>Ajustes</h2>
   <label>Nome da loja (aparece no comprovante)</label><input value="${esc(S.sn||'')}" onchange="setS('sn',this.value)">
   <label>Desconto padrão para pagamento à vista (%)</label><input type="number" step="0.01" inputmode="decimal" value="${S.dv||0}" onchange="setS('dv',this.value)"></section>
@@ -622,6 +666,11 @@ const fd=t=>new Date(t).toLocaleDateString('pt-BR'),ft=t=>new Date(t).toLocaleSt
 const PAY={v:'À vista',c:'Cartão de crédito',a:'Crediário'};
 function itx(v){return v.items.map(i=>i.q+'× '+esc(i.n)).join(', ')}
 function dt(k,t,o){return `<details class="card" ${(k in op?op[k]:o)?'open':''} ontoggle="op['${k}']=this.open"><summary>${t}</summary>`}
+function del2(k,fn,a,lab){
+  return gd===k
+    ?`<button class="btn del" style="flex:1" data-a="${esc(JSON.stringify(a))}" onclick="${fn}(...JSON.parse(this.dataset.a))">Confirmar exclusão</button><button class="btn" style="flex:1" onclick="gd='';render()">Cancelar</button>`
+    :`<button class="btn del" style="flex:1" data-k="${esc(k)}" onclick="gd=this.dataset.k;render()">${lab||'Excluir'}</button>`;
+}
 function copyTxt(t,ok){const f=()=>toast('Não foi possível copiar. Selecione o texto e copie.');try{navigator.clipboard.writeText(t).then(()=>toast(ok)).catch(f)}catch(e){f()}}
 function showRec(id){tab='vnd';rcp=id;scrollTo(0,0);render()}
 function openCli(id){tab='cli';kv=id;scrollTo(0,0);render()}
@@ -632,7 +681,7 @@ function viewVnd(){
   return `${rcp?recHTML(rcp):''}<section class="card"><h2>Vendas (${L.length})</h2>
   <div class="grid"><div><label>Data</label><input type="date" value="${vd}" onchange="vd=this.value;vm=20;render()"></div>
   <div><label>Cliente</label><select onchange="vf=this.value;vm=20;render()"><option value="">Todos</option>${db.k.map(c=>`<option value="${c.id}" ${vf===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div></div>
-  ${L.slice(0,vm).map(v=>{const c=db.k.find(x=>x.id===v.cli);return `<div class="item"><b>${ft(v.t)}</b> · ${money(v.total)}<br><small>${PAY[v.pay]||''}${c?' · '+esc(c.name):''} · ${itx(v)}</small><button class="btn" style="display:block;margin-top:6px" data-i="${v.id}" onclick="showRec(this.dataset.i)">Comprovante</button></div>`}).join('')||'<p class="mu">Nenhuma venda encontrada.</p>'}
+  ${L.slice(0,vm).map(v=>{const c=cliBy(v.cli);return `<div class="item"><b>${ft(v.t)}</b> · ${money(v.total)}<br><small>${PAY[v.pay]||''}${c?' · '+esc(c.name):''} · ${itx(v)}</small><button class="btn" style="display:block;margin-top:6px" data-i="${v.id}" onclick="showRec(this.dataset.i)">Comprovante</button></div>`}).join('')||'<p class="mu">Nenhuma venda encontrada.</p>'}
   ${L.length>vm?`<button class="btn wide" onclick="vm+=20;render()">Ver mais (${L.length-vm})</button>`:''}</section>`;
 }
 
@@ -642,14 +691,13 @@ function viewBk(){
   <p class="mu">Os dados ficam só neste navegador. Se limpar o histórico ou trocar de celular, eles somem. Copie o backup de vez em quando e guarde no WhatsApp, e-mail ou bloco de notas.</p>
   <button class="btn pri wide" onclick="expBk()">Copiar backup</button>
   <textarea id="bk" rows="6" placeholder="O backup aparece aqui. Para restaurar, cole o texto aqui."></textarea>
-  <button class="btn wide" onclick="impBk()">Restaurar do texto colado</button></section>`;
+  <button id="bkb" class="btn wide" onclick="impBk()">Restaurar do texto colado</button></section>`;
 }
 function expBk(){const t=JSON.stringify(db);$('bk').value=t;$('bk').select();copyTxt(t,'Backup copiado')}
 function impBk(){
-  try{
-    const d=JSON.parse($('bk').value);if(!d.p||!d.m)throw 0;
-    if(confirm('Substituir todos os dados atuais pelo backup?')){db=d;fixDb();save();toast('Backup restaurado');render()}
-  }catch(e){toast('Backup inválido')}
+  let d;try{d=JSON.parse($('bk').value);if(!d.p||!d.m)throw 0}catch(e){return toast('Backup inválido')}
+  if(gd!=='bk'){gd='bk';$('bkb').textContent='Toque de novo para substituir TODOS os dados atuais';return}
+  db=d;fixDb();gd='';save();toast('Backup restaurado');render();
 }
 render();
 {const n=need().length;if(n)toast(n+(n>1?' produtos precisam de reposição':' produto precisa de reposição'))}
