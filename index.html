@@ -44,12 +44,26 @@ small,.mu{color:var(--mu);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--o
 #cam[hidden]{display:none}#vid{display:block;max-width:100%;max-height:60vh;border-radius:12px}#camv{position:relative}#frm{position:absolute;left:8%;right:8%;top:36%;bottom:36%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.4);pointer-events:none}#camh{color:#fff;margin:0;font-size:14px}#cam .row{width:100%;max-width:420px;margin:0}#cam .row .btn{flex:1}#zm{width:80%;max-width:420px;margin:0}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:12px 14px;border-radius:10px;z-index:30;display:none;text-align:center}
 header{display:flex;align-items:center;justify-content:space-between}#bell{padding:8px 12px}#bn{background:var(--bad);color:#fff;border-radius:999px;font-size:12px;padding:1px 7px;margin-left:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.chip{padding:7px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--tx);font:inherit;font-size:14px}.chip.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
-@media print{header,nav,#sub,.np{display:none!important}body{background:#fff;color:#000}.card{border-color:#999;break-inside:avoid}#app{display:block!important}}
+:root[data-theme="dark"]{color-scheme:dark}:root[data-theme="light"]{color-scheme:light}
+#recbox{--bg:#fff;--card:#fff;--tx:#111;--mu:#555;--bd:#ccc;background:#fff;color:#111}
+.rec{max-width:440px;margin:0 auto;text-align:center;font-size:14px}
+.rlogo{display:block;margin:0 auto 6px;max-width:100%;object-fit:contain}
+.rn{font-size:18px;font-weight:700}
+.rs{color:var(--mu);font-size:12px;margin:2px 0}
+.rt{margin:12px 0 4px;padding-top:10px;border-top:1px dashed var(--bd);font-weight:700;letter-spacing:.04em}
+.rm{display:flex;justify-content:space-between;gap:8px;text-align:left;font-size:13px;margin-bottom:4px}
+.rec table{width:100%;border-collapse:collapse;margin:8px 0;text-align:left;font-size:13px}
+.rec th{border-bottom:1px solid var(--tx);padding:4px 2px;font-size:12px;color:var(--mu)}
+.rec td{padding:4px 2px;border-bottom:1px solid var(--bd);vertical-align:top}
+.rr{text-align:right}
+.rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0;text-align:left}
+.rl.tot{margin-top:4px;padding-top:6px;border-top:1px solid var(--tx);font-size:17px;font-weight:700}
+@media print{@page{margin:12mm}header,nav,#sub,.np{display:none!important}:root:not([data-theme="light"]),:root[data-theme="dark"]{--bg:#fff;--card:#fff;--tx:#000;--mu:#555;--bd:#bbb}body{background:#fff;color:#000}.card{border-color:#999;break-inside:avoid}#app{display:block!important}#app:has(#recbox)>:not(#recbox){display:none!important}#recbox{border:0;padding:0}.rec{max-width:100%}}
 @media(min-width:900px){header,#sub,main{max-width:980px;margin-left:auto;margin-right:auto}#app{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;align-items:start}#app>.card:first-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
-<header><h1>📦 Estoque da Loja</h1><button id="bell" class="btn" style="display:none" onclick="go('pan')" aria-label="Produtos para repor">🔔<span id="bn"></span></button></header>
+<header><h1>📦 Estoque da Loja</h1><div style="display:flex;gap:8px"><button id="thm" class="btn" onclick="setTheme(curTheme()==='dark'?'light':'dark')" aria-label="Alternar tema claro e escuro">🌙</button><button id="bell" class="btn" style="display:none" onclick="go('pan')" aria-label="Produtos para repor">🔔<span id="bn"></span></button></div></header>
 <nav id="sub"></nav>
 <main id="app"></main>
 <nav id="nav"></nav>
@@ -76,6 +90,9 @@ function fixDb(){
   if(!Array.isArray(db.a))db.a=[];
   if(!db.s.mq)db.s.mq={mode:'uni',u:0,b:[]};
   if(db.s.dv==null)db.s.dv=0;
+  if(!db.s.lz)db.s.lz=80;
+  if(!db.s.theme)db.s.theme='auto';
+  ['sn','sa','st','sc','logo'].forEach(k=>{if(db.s[k]==null)db.s[k]=''});
   Object.values(db.p).forEach(p=>{if(p.cat&&!db.c.includes(p.cat))db.c.push(p.cat);if(p.max==null)p.max=0});
 }
 function need(){return Object.values(db.p).filter(p=>p.stock<=p.min)}
@@ -86,7 +103,7 @@ const money=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2800)}
 
-let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',gx=null,gd='',cart=[],ck=ckNew(),kv='',kx=null,hg='m',qk=true,rcp='',pq='',pm=20,cq='',cm=20,vf='',vd='',vm=20,op={};
+let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',gx=null,gd='',cart=[],ck=ckNew(),kv='',kx=null,hg='m',qk=true,rcp='',pq='',pm=20,cq='',cm=20,vf='',vd='',vm=20,op={},lg=null;
 const GR=[['🛒','Vender',['out']],['📦','Estoque',['prod','cat','in']],['👥','Clientes',['cli']],['📊','Relatórios',['pan','his','vnd']],['⚙️','Gestão',['ges','aj','bk']]];
 const LBL={out:'Vender',in:'Entrada',prod:'Produtos',cat:'Categorias',pan:'Painel',his:'Histórico',vnd:'Vendas',ges:'Resultado',aj:'Ajustes',bk:'Backup'};
 
@@ -163,13 +180,14 @@ async function camPhoto(inp){
 function got(c){closeCam();skipC=c;skipT=Date.now();if(navigator.vibrate)navigator.vibrate(60);if(onCode)onCode(c)}
 
 /* ---------- navegação ---------- */
-function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';gx=null;gd='';kv='';kx=null;rcp='';pq='';pm=20;cq='';cm=20;vf='';vd='';vm=20;scrollTo(0,0);render()}
+function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';gx=null;gd='';kv='';kx=null;rcp='';pq='';pm=20;cq='';cm=20;vf='';vd='';vm=20;lg=null;scrollTo(0,0);render()}
 function render(){
   const g=GR.find(x=>x[2].includes(tab));
   $('nav').innerHTML=GR.map(x=>`<button class="${x===g?'on':''}" onclick="go('${x[2][0]}')"><b>${x[0]}</b>${x[1]}</button>`).join('');
   $('sub').innerHTML=g[2].length>1?g[2].map(t=>`<button class="${tab===t?'on':''}" onclick="go('${t}')">${LBL[t]}</button>`).join(''):'';
   $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='cli'?viewCli():tab==='pan'?viewPan():tab==='his'?viewHis():tab==='vnd'?viewVnd():tab==='ges'?viewGes():tab==='aj'?viewAj():viewBk();
   const n=need().length+overdue().length+soon().length;$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
+  if(lg)lgDraw();
   const f=$('q');if(f&&matchMedia('(pointer:fine)').matches)f.focus();
 }
 
@@ -615,23 +633,39 @@ function waSend(text,tel){
   if(!w)copyTxt(text,'WhatsApp indisponível aqui. Texto copiado, cole na conversa.');
 }
 function recText(v){
-  const c=cliBy(v.cli),pn=PAY[v.pay];
-  const L=[db.s.sn||'Loja','COMPROVANTE DE COMPRA (sem valor fiscal)',ft(v.t),''];
-  if(c)L.push('Cliente: '+c.name,'');
-  v.items.forEach(i=>L.push(i.q+'x '+i.n+' - '+money(i.q*i.u)));
-  L.push('','Subtotal: '+money(v.sub||v.total));
-  if(v.dc>0)L.push('Desconto: -'+money(v.dc));
-  L.push('Total: '+money(v.total),'Pagamento: '+pn);
-  if(v.pay==='c'&&v.n)L.push(v.n+'x de '+money((v.ch||v.total)/v.n)+((v.ch||0)>v.total+0.005?' (total '+money(v.ch)+')':''));
-  if(v.en>0)L.push('Entrada: '+money(v.en));
-  if(v.pay==='a')db.a.filter(a=>a.sale===v.id).sort((a,b)=>a.i-b.i).forEach(a=>L.push('Parcela '+a.i+'/'+a.of+': '+money(a.v)+' - vence '+fd(a.due)));
-  L.push('','Obrigado pela preferência!');
+  const r=recInfo(v),L=[r.nome];
+  [r.end,r.tel&&'Tel: '+r.tel,r.doc].forEach(x=>{if(x)L.push(x)});
+  L.push('','COMPROVANTE DE COMPRA Nº '+r.num,r.data);
+  if(r.cli)L.push('Cliente: '+r.cli);
+  L.push('','ITENS ('+r.un+' un. / '+r.np+' produtos)');
+  r.it.forEach(i=>L.push(i.q+'x '+i.n+' - '+money(i.u)+' = '+money(i.q*i.u)));
+  L.push('','Subtotal: '+money(r.sub));
+  if(r.dc>0)L.push('Desconto: -'+money(r.dc));
+  L.push('TOTAL: '+money(r.total),'Pagamento: '+r.pay);
+  if(r.card)L.push(r.card.n+'x de '+money(r.card.each)+(r.card.ch>r.total+0.005?' (total '+money(r.card.ch)+')':''));
+  if(r.en>0)L.push('Entrada: '+money(r.en));
+  r.par.forEach(a=>L.push('Parcela '+a.i+'/'+a.of+': '+money(a.v)+' - vence '+fd(a.due)));
+  L.push('','Documento sem valor fiscal. Obrigado pela preferência!');
   return L.join('\n');
 }
 function recHTML(id){
-  const v=db.v.find(x=>x.id===id);if(!v)return '';
-  return `<section class="card"><h2>Comprovante</h2><pre style="white-space:pre-wrap;margin:0 0 10px;font:inherit">${esc(recText(v))}</pre>
-  <div class="np"><div class="row"><button class="btn" style="flex:1" onclick="window.print()">Imprimir / PDF</button><button class="btn" style="flex:1" data-i="${id}" onclick="recCopy(this.dataset.i)">Copiar</button></div>
+  const v=id==='demo'?demoSale():db.v.find(x=>x.id===id);if(!v)return '';
+  const r=recInfo(v),S=db.s,ln=(a,b)=>`<div class="rl"><span>${a}</span><span>${b}</span></div>`;
+  return `<section class="card" id="recbox"><div class="rec">
+  ${S.logo?`<img class="rlogo" src="${S.logo}" style="height:${S.lz}px" alt="">`:''}
+  <div class="rn">${esc(r.nome)}</div>
+  ${[r.end,r.tel&&'Tel: '+r.tel,r.doc].filter(Boolean).map(x=>`<div class="rs">${esc(x)}</div>`).join('')}
+  <div class="rt">COMPROVANTE DE COMPRA</div>
+  <div class="rm"><span>Nº ${r.num}</span><span>${r.data}</span></div>
+  ${r.cli?`<div class="rm"><span>Cliente: ${esc(r.cli)}</span></div>`:''}
+  <table><thead><tr><th>Qtd</th><th>Produto</th><th class="rr">Unit.</th><th class="rr">Total</th></tr></thead><tbody>${r.it.map(i=>`<tr><td>${i.q}</td><td>${esc(i.n)}</td><td class="rr">${money(i.u)}</td><td class="rr">${money(i.q*i.u)}</td></tr>`).join('')}</tbody></table>
+  <div class="rs">${r.un} ${r.un===1?'item':'itens'} · ${r.np} ${r.np===1?'produto':'produtos'}</div>
+  ${ln('Subtotal',money(r.sub))}${r.dc>0?ln('Desconto','-'+money(r.dc)):''}
+  <div class="rl tot"><span>TOTAL</span><span>${money(r.total)}</span></div>
+  ${ln('Pagamento',r.pay)}${r.card?ln(r.card.n+'x de',money(r.card.each)):''}${r.en>0?ln('Entrada',money(r.en)):''}
+  ${r.par.length?`<table><thead><tr><th>Parcela</th><th>Vencimento</th><th class="rr">Valor</th></tr></thead><tbody>${r.par.map(a=>`<tr><td>${a.i}/${a.of}</td><td>${fd(a.due)}</td><td class="rr">${money(a.v)}</td></tr>`).join('')}</tbody></table>`:''}
+  <div class="rs" style="margin-top:10px">Documento sem valor fiscal. Obrigado pela preferência!</div></div>
+  <div class="np"><div class="row" style="margin-top:12px"><button class="btn" style="flex:1" onclick="window.print()">Imprimir / PDF</button><button class="btn" style="flex:1" data-i="${id}" onclick="recCopy(this.dataset.i)">Copiar</button></div>
   <button class="btn pri wide" data-i="${id}" onclick="recWa(this.dataset.i)">Enviar pelo WhatsApp</button><button class="btn wide" onclick="rcp='';render()">Fechar</button></div></section>`;
 }
 function recCopy(id){const v=db.v.find(x=>x.id===id);if(v)copyTxt(recText(v),'Comprovante copiado')}
@@ -639,7 +673,8 @@ function recWa(id){const v=db.v.find(x=>x.id===id);if(!v)return;const c=cliBy(v.
 function extWa(id){const c=cliBy(id);if(c)waSend(extText(id),c.tel)}
 function cobWa(id){const c=cliBy(id);if(c)waSend(cobText(id),c.tel)}
 function setMq(k,v){db.s.mq[k]=k==='mode'?v:(parseFloat(v)||0);save();render()}
-function setS(k,v){db.s[k]=k==='sn'?v.trim():(parseFloat(v)||0);save();if(k!=='sn')render()}
+const TXT=['sn','sa','st','sc'];
+function setS(k,v){db.s[k]=TXT.includes(k)?v.trim():(parseFloat(v)||0);save();if(!TXT.includes(k))render()}
 function addBand(){
   const n=$('a_b').value.trim();if(!n)return;
   if(db.s.mq.b.some(b=>b.n.toLowerCase()===n.toLowerCase()))return toast('Esta bandeira já existe');
@@ -647,14 +682,58 @@ function addBand(){
 }
 function setBand(i,j,v){db.s.mq.b[i].r[j]=parseFloat(v)||0;save()}
 function delBand(i){db.s.mq.b.splice(i,1);gd='';save();render()}
+function logoPick(inp){
+  const f=inp.files[0];inp.value='';if(!f)return;
+  const im=new Image();
+  im.onload=()=>{lg={im:im,ar:1,z:1,x:.5,y:.5};render();scrollTo(0,0)};
+  im.onerror=()=>toast('Não foi possível abrir essa imagem.');
+  im.src=URL.createObjectURL(f);
+}
+function lgDraw(){
+  const c=$('lgc');if(!c||!lg)return;
+  const im=lg.im,a=lg.ar||im.width/im.height,OW=a>=1?480:Math.round(480*a),OH=Math.round(OW/a);
+  const bw=Math.min(im.width,im.height*a),bh=bw/a,sw=bw/lg.z,sh=bh/lg.z;
+  c.width=OW;c.height=OH;
+  c.getContext('2d').drawImage(im,(im.width-sw)*lg.x,(im.height-sh)*lg.y,sw,sh,0,0,OW,OH);
+}
+function lgSet(k,v){lg[k]=+v;lgDraw()}
+function lgSave(){db.s.logo=$('lgc').toDataURL('image/png');lg=null;save();toast('Logotipo salvo');render()}
+function logoDel(){db.s.logo='';save();toast('Logotipo removido');render()}
+function lgHTML(){
+  const sl=(k,l,mn,mx,st)=>`<label>${l}</label><input type="range" min="${mn}" max="${mx}" step="${st}" value="${lg[k]}" oninput="lgSet('${k}',this.value)">`;
+  return `<section class="card"><h2>Recortar logotipo</h2>
+  <canvas id="lgc" style="width:100%;max-width:320px;display:block;margin:0 auto 10px;border:1px dashed var(--bd);background:#fff"></canvas>
+  <label>Formato</label><select oninput="lgSet('ar',this.value)">${[[1,'Quadrado'],[2,'Horizontal 2:1'],[3,'Horizontal 3:1'],[0,'Imagem inteira']].map(x=>`<option value="${x[0]}" ${lg.ar===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select>
+  ${sl('z','Zoom',1,4,0.05)}${sl('x','Posição horizontal',0,1,0.01)}${sl('y','Posição vertical',0,1,0.01)}
+  <div class="bar"><button class="btn pri" style="flex:1" onclick="lgSave()">Usar este recorte</button><button class="btn" style="flex:1" onclick="lg=null;render()">Cancelar</button></div></section>`;
+}
+function curTheme(){const t=db.s.theme;return t==='dark'||t==='light'?t:(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}
+function applyTheme(){const t=db.s.theme,r=document.documentElement;if(t==='dark'||t==='light')r.dataset.theme=t;else delete r.dataset.theme;$('thm').textContent=curTheme()==='dark'?'☀️':'🌙'}
+function setTheme(v){db.s.theme=v;save();applyTheme();if(tab==='aj')render()}
+function demoSale(){return{id:'vDEMO01',t:Date.now(),sub:99.9,dc:0,total:99.9,pay:'v',items:[{n:'Produto de exemplo A',q:2,u:25},{n:'Produto de exemplo B',q:1,u:49.9}]}}
+function recInfo(v){
+  const S=db.s,c=cliBy(v.cli);
+  return{nome:S.sn||'Minha loja',end:S.sa,tel:S.st,doc:S.sc,num:v.id.slice(-6).toUpperCase(),data:ft(v.t),cli:c?c.name:'',pay:PAY[v.pay]||'',
+    un:v.items.reduce((a,i)=>a+i.q,0),np:v.items.length,it:v.items,sub:v.sub||v.total,dc:v.dc||0,total:v.total,
+    card:v.pay==='c'&&v.n?{n:v.n,each:(v.ch||v.total)/v.n,ch:v.ch||v.total}:null,en:v.en||0,
+    par:v.pay==='a'?db.a.filter(a=>a.sale===v.id).sort((a,b)=>a.i-b.i):[]};
+}
 function viewAj(){
   const S=db.s,m=S.mq;
   const bands=m.b.map((b,i)=>`<div class="item"><b>${esc(b.n)}</b> <small>· taxa (%) por número de parcelas</small>
   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px">${b.r.map((r,j)=>`<div><label>${j+1}x</label><input type="number" step="0.01" inputmode="decimal" value="${r}" onchange="setBand(${i},${j},this.value)"></div>`).join('')}</div>
   <div class="row" style="margin:6px 0 0">${del2('b'+i,'delBand',[i],'Excluir bandeira')}</div></div>`).join('');
-  return `<section class="card"><h2>Ajustes</h2>
-  <label>Nome da loja (aparece no comprovante)</label><input value="${esc(S.sn||'')}" onchange="setS('sn',this.value)">
-  <label>Desconto padrão para pagamento à vista (%)</label><input type="number" step="0.01" inputmode="decimal" value="${S.dv||0}" onchange="setS('dv',this.value)"></section>
+  return `${lg?lgHTML():''}<section class="card"><h2>Loja e comprovante</h2>
+  ${S.logo?`<img src="${S.logo}" style="height:${S.lz}px;max-width:100%;object-fit:contain;display:block;margin-bottom:8px" alt="Logotipo">`:''}
+  <div class="row"><label class="btn" style="flex:1;text-align:center;margin:0"><input type="file" accept="image/*" hidden onchange="logoPick(this)">${S.logo?'Trocar logotipo':'Escolher logotipo'}</label>${S.logo?`<button class="btn del" onclick="logoDel()">Remover</button>`:''}</div>
+  ${S.logo?`<label>Tamanho do logotipo no comprovante: ${S.lz}px</label><input type="range" min="40" max="160" step="5" value="${S.lz}" onchange="setS('lz',this.value)">`:''}
+  <label>Nome da loja</label><input value="${esc(S.sn)}" onchange="setS('sn',this.value)">
+  <label>Endereço</label><input value="${esc(S.sa)}" onchange="setS('sa',this.value)">
+  <label>Telefone</label><input type="tel" inputmode="tel" value="${esc(S.st)}" onchange="setS('st',this.value)">
+  <label>CNPJ ou CPF (opcional)</label><input value="${esc(S.sc)}" onchange="setS('sc',this.value)">
+  <button class="btn wide" onclick="showRec('demo')">Ver exemplo do comprovante</button></section>
+  <section class="card"><h2>Aparência</h2><label>Tema</label><select onchange="setTheme(this.value)">${[['auto','Automático (segue o celular)'],['light','Claro'],['dark','Escuro']].map(x=>`<option value="${x[0]}" ${S.theme===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></section>
+  <section class="card"><h2>Vendas</h2><label>Desconto padrão para pagamento à vista (%)</label><input type="number" step="0.01" inputmode="decimal" value="${S.dv||0}" onchange="setS('dv',this.value)"></section>
   <section class="card"><h2>Maquininha</h2>
   <label>Como calcular a taxa do cartão de crédito</label><select onchange="setMq('mode',this.value)"><option value="uni" ${m.mode==='uni'?'selected':''}>Taxa única</option><option value="tab" ${m.mode==='tab'?'selected':''}>Tabela por bandeira e parcelas</option></select>
   ${m.mode==='uni'?`<label>Taxa única (%)</label><input type="number" step="0.01" inputmode="decimal" value="${m.u||0}" onchange="setMq('u',this.value)">`:`<div class="row"><input id="a_b" placeholder="Nova bandeira (ex.: Visa)"><button class="btn pri" onclick="addBand()">Adicionar</button></div>${bands||'<p class="mu">Nenhuma bandeira cadastrada.</p>'}`}
@@ -699,6 +778,7 @@ function impBk(){
   if(gd!=='bk'){gd='bk';$('bkb').textContent='Toque de novo para substituir TODOS os dados atuais';return}
   db=d;fixDb();gd='';save();toast('Backup restaurado');render();
 }
+applyTheme();matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme);
 render();
 {const n=need().length;if(n)toast(n+(n>1?' produtos precisam de reposição':' produto precisa de reposição'))}
 </script>
