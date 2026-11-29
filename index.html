@@ -188,6 +188,7 @@ function render(){
   $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='cli'?viewCli():tab==='pan'?viewPan():tab==='his'?viewHis():tab==='vnd'?viewVnd():tab==='ges'?viewGes():tab==='aj'?viewAj():viewBk();
   const n=need().length+overdue().length+soon().length;$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
   if(lg)lgDraw();
+  uiSave();
   const f=$('q');if(f&&matchMedia('(pointer:fine)').matches)f.focus();
 }
 
@@ -627,10 +628,23 @@ function cobText(id){
   L.push('','Total em aberto: '+money(owed(id)),'Obrigado!');
   return L.join('\n');
 }
-function waSend(text,tel){
+async function waSend(text,tel){
   const d=(tel||'').replace(/\D/g,''),to=d?(d.length<=11?'55'+d:d):'';
+  if(!to&&navigator.share){try{await navigator.share({text:text});return}catch(e){if(e.name==='AbortError')return}}
   const w=window.open('https://wa.me/'+to+'?text='+encodeURIComponent(text),'_blank');
   if(!w)copyTxt(text,'WhatsApp indisponível aqui. Texto copiado, cole na conversa.');
+}
+const UI='estoque_ui_v1';
+function uiSave(){try{sessionStorage.setItem(UI,JSON.stringify({tab,q,sel,per,hg,pfc,vf,vd,pq,cq,qk,rcp,kv,cart,ck,op}))}catch(e){}}
+function uiLoad(){
+  try{
+    const u=JSON.parse(sessionStorage.getItem(UI));if(!u)return;
+    if(GR.some(g=>g[2].includes(u.tab)))tab=u.tab;
+    q=u.q||'';sel=db.p[u.sel]?u.sel:null;per=u.per||per;hg=u.hg||hg;pfc=db.c.includes(u.pfc)?u.pfc:'';
+    vf=cliBy(u.vf)?u.vf:'';vd=u.vd||'';pq=u.pq||'';cq=u.cq||'';qk=u.qk!==false;
+    rcp=u.rcp==='demo'||db.v.some(v=>v.id===u.rcp)?u.rcp:'';kv=cliBy(u.kv)?u.kv:'';
+    cart=(u.cart||[]).filter(i=>db.p[i.c]);ck=Object.assign(ckNew(),u.ck);op=u.op||{};
+  }catch(e){}
 }
 function recText(v){
   const r=recInfo(v),L=[r.nome];
@@ -778,7 +792,7 @@ function impBk(){
   if(gd!=='bk'){gd='bk';$('bkb').textContent='Toque de novo para substituir TODOS os dados atuais';return}
   db=d;fixDb();gd='';save();toast('Backup restaurado');render();
 }
-applyTheme();matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme);
+uiLoad();applyTheme();matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme);
 render();
 {const n=need().length;if(n)toast(n+(n>1?' produtos precisam de reposição':' produto precisa de reposição'))}
 </script>
