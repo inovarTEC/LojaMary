@@ -905,12 +905,19 @@ function viewVnd(){
 /* ---------- backup ---------- */
 function viewBk(){
   const last=db.s.bl,dias=last?Math.floor((Date.now()-last)/864e5):0;
-  return `<section class="card"><h2>Backup</h2>
+  return `<section class="card" style="border-left:4px solid #f59e0b"><h2>Importante</h2>
+  <ul style="margin:0;padding-left:18px;line-height:1.5">
+  <li><b>Seus dados ficam só neste aparelho.</b> Se o celular for perdido ou trocado, ou se o navegador for limpo, eles somem sem um backup.</li>
+  <li><b>O app não faz backup sozinho.</b> Ele só lembra você quando o abre. Salve o arquivo no seu Google Drive ou e-mail.</li>
+  <li><b>Arquivo sem senha pode ser lido por quem o receber:</b> clientes, telefones e vendas. Prefira proteger com senha.</li>
+  <li><b>Esqueceu a senha, perdeu o backup.</b> Não existe senha mestra nem recuperação. Anote a senha em um lugar seguro.</li>
+  <li>Guarde mais de uma cópia, por exemplo a última e a anterior.</li></ul></section>
+  <section class="card"><h2>Backup</h2>
   <div class="kpi"><small>Último backup</small><b>${last?ft(last):'Nunca feito'}</b>${last?`<small>há ${dias} ${dias===1?'dia':'dias'}</small>`:''}</div>
   <button class="btn pri wide" style="margin-top:10px" onclick="bkShare()">Salvar ou compartilhar arquivo</button>
   <button class="btn wide" onclick="bkDone()">Já salvei (marcar como feito)</button>
   <label style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:15px;margin-top:10px"><input type="checkbox" style="width:auto;margin:0" ${db.s.bkp?'checked':''} onchange="setFlag('bkp',this.checked);render()"> Proteger o arquivo com senha</label>
-  ${db.s.bkp?`<input type="password" id="bkpw" autocomplete="new-password" placeholder="Senha do backup (mínimo 6 caracteres)" value="${esc(bkPw)}" oninput="bkPw=this.value"><p class="mu"><small>Anote a senha. Se você esquecer, ninguém consegue abrir o backup.</small></p>`:''}
+  ${db.s.bkp?`<input type="password" id="bkpw" autocomplete="new-password" placeholder="Senha do backup (mínimo 6 caracteres)" value="${esc(bkPw)}" oninput="bkPw=this.value"><p class="mu"><small>Anote a senha em um lugar seguro. Não existe senha mestra nem recuperação: sem ela, o arquivo não abre.</small></p>`:''}
   <label>Lembrete de backup</label><select onchange="setS('bf',this.value)">${[[0,'Desligado'],[7,'Toda semana'],[14,'A cada 2 semanas'],[30,'Todo mês']].map(x=>`<option value="${x[0]}" ${db.s.bf===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select>
   <p class="mu"><small>O arquivo guarda produtos, clientes, vendas, ajustes e o logotipo. No menu que abrir, escolha Google Drive, WhatsApp ou e-mail.</small></p></section>
   <section class="card"><h2>Outras opções</h2>
