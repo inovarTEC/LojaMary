@@ -108,6 +108,7 @@ function fixDb(){
   if(db.s.fm==null)db.s.fm='';
   if(db.s.bf==null)db.s.bf=7;
   if(db.s.bl==null)db.s.bl=0;
+  if(db.s.bkp==null)db.s.bkp=false;
   if(!db.lc||Array.isArray(db.lc))db.lc={};
   if(!db.s.lz)db.s.lz=80;
   if(!db.s.theme)db.s.theme='auto';
@@ -122,7 +123,7 @@ const money=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2800)}
 
-let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',gx=null,gd='',cart=[],ck=ckNew(),kv='',kx=null,hg='m',qk=true,rcp='',lq='',pq='',pm=10,cq='',cm=10,vf='',vd='',vm=10,po='nome',co='nome',op={},lg=null;
+let tab='out',q='',sel=null,list=[],notfound=false,edit=null,per='d',pre='',cf='',pfc='',rc='',gx=null,gd='',cart=[],ck=ckNew(),kv='',kx=null,hg='m',qk=true,rcp='',bkPw='',lq='',pq='',pm=10,cq='',cm=10,vf='',vd='',vm=10,po='nome',co='nome',op={},lg=null;
 const ICO={
   cart:'<path d="M1.5 2.5h3l2.4 11.2a2 2 0 0 0 2 1.6h8.4a2 2 0 0 0 2-1.5L21 6.5H5.3"/><path d="M5.5 6.5H21l-1.7 7.3a2 2 0 0 1-2 1.5H8.9a2 2 0 0 1-2-1.6z" fill="currentColor" fill-opacity=".28" stroke="none"/><circle cx="9.5" cy="20" r="1.7" fill="currentColor"/><circle cx="17.5" cy="20" r="1.7" fill="currentColor"/>',
   box:'<path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z" fill="currentColor" fill-opacity=".28"/><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10M7.6 4.8l8.5 4.5"/>',
@@ -219,7 +220,7 @@ async function camPhoto(inp){
 function got(c){closeCam();skipC=c;skipT=Date.now();feedback();if(onCode)onCode(c)}
 
 /* ---------- navegação ---------- */
-function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';gx=null;gd='';kv='';kx=null;rcp='';lq='';pq='';pm=pg();cq='';cm=pg();vf='';vd='';vm=pg();lg=null;scrollTo(0,0);render()}
+function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';gx=null;gd='';kv='';kx=null;rcp='';lq='';bkPw='';pq='';pm=pg();cq='';cm=pg();vf='';vd='';vm=pg();lg=null;scrollTo(0,0);render()}
 function render(){
   const g=GR.find(x=>x[2].includes(tab));
   $('nav').innerHTML=GR.map(x=>`<button class="${x===g?'on':''}" onclick="go('${x[2][0]}')"><b style="color:${x[3]}">${ico(x[0],28)}</b>${x[1]}</button>`).join('');
@@ -908,13 +909,41 @@ function viewBk(){
   <div class="kpi"><small>Último backup</small><b>${last?ft(last):'Nunca feito'}</b>${last?`<small>há ${dias} ${dias===1?'dia':'dias'}</small>`:''}</div>
   <button class="btn pri wide" style="margin-top:10px" onclick="bkShare()">Salvar ou compartilhar arquivo</button>
   <button class="btn wide" onclick="bkDone()">Já salvei (marcar como feito)</button>
+  <label style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:15px;margin-top:10px"><input type="checkbox" style="width:auto;margin:0" ${db.s.bkp?'checked':''} onchange="setFlag('bkp',this.checked);render()"> Proteger o arquivo com senha</label>
+  ${db.s.bkp?`<input type="password" id="bkpw" autocomplete="new-password" placeholder="Senha do backup (mínimo 6 caracteres)" value="${esc(bkPw)}" oninput="bkPw=this.value"><p class="mu"><small>Anote a senha. Se você esquecer, ninguém consegue abrir o backup.</small></p>`:''}
   <label>Lembrete de backup</label><select onchange="setS('bf',this.value)">${[[0,'Desligado'],[7,'Toda semana'],[14,'A cada 2 semanas'],[30,'Todo mês']].map(x=>`<option value="${x[0]}" ${db.s.bf===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select>
   <p class="mu"><small>O arquivo guarda produtos, clientes, vendas, ajustes e o logotipo. No menu que abrir, escolha Google Drive, WhatsApp ou e-mail.</small></p></section>
   <section class="card"><h2>Outras opções</h2>
   <button class="btn wide" onclick="expBk()">Copiar texto do backup</button>
   <textarea id="bk" rows="5" placeholder="O backup aparece aqui. Para restaurar, escolha um arquivo ou cole o texto aqui."></textarea>
   <label class="btn" style="display:block;text-align:center;margin:0 0 8px"><input type="file" accept=".json,application/json,text/plain" hidden onchange="bkRead(this)">Escolher arquivo de backup</label>
+  <input type="password" id="rpw" autocomplete="off" placeholder="Senha do arquivo (se for protegido)">
   <button id="bkb" class="btn wide" onclick="impBk()">Restaurar o backup acima</button></section>`;
+}
+const ENC='estoque-bk-enc';
+function b64e(buf){let t='';const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=8192)t+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(t)}
+function b64d(t){const r=atob(t),a=new Uint8Array(r.length);for(let i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
+async function bkKey(pw,salt,it){
+  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:it,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function bkEncrypt(txt,pw){
+  const it=250000,salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},await bkKey(pw,salt,it),new TextEncoder().encode(txt));
+  return JSON.stringify({fmt:ENC,v:1,it:it,salt:b64e(salt),iv:b64e(iv),data:b64e(ct)});
+}
+async function bkDecrypt(o,pw){
+  if(!pw)throw new Error('vazia');
+  try{
+    const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(o.iv)},await bkKey(pw,b64d(o.salt),o.it||250000),b64d(o.data));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }catch(e){throw new Error('senha')}
+}
+async function bkPayload(){
+  const t=JSON.stringify(db);
+  if(!db.s.bkp)return t;
+  if(bkPw.length<6){toast('Digite a senha do backup (mínimo 6 caracteres).');return null}
+  return bkEncrypt(t,bkPw);
 }
 function bkDone(){db.s.bl=Date.now();save();toast('Backup registrado');render()}
 function bkDownload(f){
@@ -923,7 +952,8 @@ function bkDownload(f){
   toast('Se o arquivo não foi salvo, use "Copiar texto do backup". Depois toque em "Já salvei".');
 }
 async function bkShare(){
-  const f=new File([JSON.stringify(db)],'backup-loja-'+ld(Date.now())+'.json',{type:'application/json'});
+  const t=await bkPayload();if(t==null)return;
+  const f=new File([t],'backup-loja-'+ld(Date.now())+(db.s.bkp?'-protegido':'')+'.json',{type:'application/json'});
   try{
     if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Backup da loja'});bkDone();return}
   }catch(e){if(e.name==='AbortError')return}
@@ -932,12 +962,24 @@ async function bkShare(){
 function bkRead(inp){
   const f=inp.files[0];inp.value='';if(!f)return;
   const r=new FileReader();
-  r.onload=()=>{$('bk').value=r.result;toast('Arquivo carregado. Toque em "Restaurar o backup acima" para confirmar.')};
+  r.onload=()=>{
+    $('bk').value=r.result;
+    let enc=false;try{enc=JSON.parse(r.result).fmt===ENC}catch(e){}
+    toast(enc?'Arquivo protegido. Digite a senha e toque em "Restaurar o backup acima".':'Arquivo carregado. Toque em "Restaurar o backup acima" para confirmar.');
+  };
   r.readAsText(f);
 }
-function expBk(){const t=JSON.stringify(db);$('bk').value=t;$('bk').select();copyTxt(t,'Backup copiado. Cole em um local seguro e toque em "Já salvei".')}
-function impBk(){
-  let d;try{d=JSON.parse($('bk').value);if(!d.p||!d.m)throw 0}catch(e){return toast('Backup inválido')}
+async function expBk(){
+  const t=await bkPayload();if(t==null)return;
+  $('bk').value=t;$('bk').select();copyTxt(t,'Backup copiado. Cole em um local seguro e toque em "Já salvei".');
+}
+async function impBk(){
+  let d;
+  try{
+    d=JSON.parse($('bk').value);
+    if(d&&d.fmt===ENC)d=await bkDecrypt(d,$('rpw').value);
+    if(!d.p||!d.m)throw 0;
+  }catch(e){return toast(e.message==='senha'?'Senha incorreta ou arquivo danificado.':e.message==='vazia'?'Digite a senha do arquivo.':'Backup inválido')}
   if(gd!=='bk'){gd='bk';$('bkb').textContent='Toque de novo para substituir TODOS os dados atuais';return}
   db=d;fixDb();gd='';save();toast('Backup restaurado');render();
 }
