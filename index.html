@@ -106,6 +106,8 @@ function fixDb(){
   if(db.s.snd==null)db.s.snd=true;
   if(db.s.vib==null)db.s.vib=true;
   if(db.s.fm==null)db.s.fm='';
+  if(db.s.bf==null)db.s.bf=7;
+  if(db.s.bl==null)db.s.bl=0;
   if(!db.lc||Array.isArray(db.lc))db.lc={};
   if(!db.s.lz)db.s.lz=80;
   if(!db.s.theme)db.s.theme='auto';
@@ -797,14 +799,16 @@ function entrada(p,n,u){
 }
 function avisos(){
   const d=new Date(),ult=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(),fk=d.getFullYear()+'-'+(d.getMonth()+1);
-  return{cob:overdue().length+soon().length,rep:need().length,fim:d.getDate()>ult-3&&db.s.fm!==fk?fk:''};
+  const tem=Object.keys(db.p).length>0||db.v.length>0;
+  return{cob:overdue().length+soon().length,rep:need().length,fim:d.getDate()>ult-3&&db.s.fm!==fk?fk:'',bk:db.s.bf>0&&tem&&Date.now()-db.s.bl>=db.s.bf*864e5};
 }
-function avCount(){const a=avisos();return a.cob+a.rep+(a.fim?1:0)}
+function avCount(){const a=avisos();return a.cob+a.rep+(a.fim?1:0)+(a.bk?1:0)}
 function viewAvs(){
   const a=avisos();
   const rep=a.rep?`<section class="card"><h2>Repor estoque (${a.rep})</h2><p style="margin:0 0 10px">Investimento previsto: <b>${money(lcInfo().total)}</b></p><button class="btn pri wide" onclick="go('lst')">Abrir lista de compras</button></section>`:'';
-  const fim=a.fim?`<section class="card"><h2>Fechamento do mês</h2><p class="mu" style="margin:0 0 10px">Os últimos dias do mês chegaram. Confira o resultado antes de virar.</p><div class="row"><button class="btn" style="flex:1" onclick="per='m';go('ges')">Ver resultado</button><button class="btn pri" style="flex:1" onclick="db.s.fm='${a.fim}';save();render()">Feito</button></div></section>`:'';
-  return cobHTML()+rep+fim||`<section class="card" style="text-align:center"><b>Tudo em dia</b><p class="mu" style="margin:4px 0 0"><small>Nenhum aviso pendente.</small></p></section>`;
+  const fim=a.fim?`<section class="card"><h2>Fechamento do mês</h2><p class="mu" style="margin:0 0 10px">Os últimos dias do mês chegaram. Confira o resultado e aproveite para fazer o backup.</p><div class="row"><button class="btn" style="flex:1" onclick="per='m';go('ges')">Ver resultado</button><button class="btn pri" style="flex:1" onclick="db.s.fm='${a.fim}';save();render()">Feito</button></div></section>`:'';
+  const bk=a.bk?`<section class="card"><h2>Backup</h2><p class="mu" style="margin:0 0 10px">${db.s.bl?'Último backup: '+ft(db.s.bl)+'.':'Você ainda não fez backup.'} Seus dados ficam só neste aparelho.</p><button class="btn pri wide" onclick="go('bk')">Fazer backup agora</button></section>`:'';
+  return cobHTML()+rep+bk+fim||`<section class="card" style="text-align:center"><b>Tudo em dia</b><p class="mu" style="margin:4px 0 0"><small>Nenhum aviso pendente.</small></p></section>`;
 }
 function lcInfo(){
   Object.keys(db.lc).forEach(c=>{const p=db.p[c];if(!p||(!db.lc[c].man&&p.stock>p.min))delete db.lc[c]});
@@ -899,13 +903,39 @@ function viewVnd(){
 
 /* ---------- backup ---------- */
 function viewBk(){
+  const last=db.s.bl,dias=last?Math.floor((Date.now()-last)/864e5):0;
   return `<section class="card"><h2>Backup</h2>
-  <p class="mu">Os dados ficam só neste navegador. Se limpar o histórico ou trocar de celular, eles somem. Copie o backup de vez em quando e guarde no WhatsApp, e-mail ou bloco de notas.</p>
-  <button class="btn pri wide" onclick="expBk()">Copiar backup</button>
-  <textarea id="bk" rows="6" placeholder="O backup aparece aqui. Para restaurar, cole o texto aqui."></textarea>
-  <button id="bkb" class="btn wide" onclick="impBk()">Restaurar do texto colado</button></section>`;
+  <div class="kpi"><small>Último backup</small><b>${last?ft(last):'Nunca feito'}</b>${last?`<small>há ${dias} ${dias===1?'dia':'dias'}</small>`:''}</div>
+  <button class="btn pri wide" style="margin-top:10px" onclick="bkShare()">Salvar ou compartilhar arquivo</button>
+  <button class="btn wide" onclick="bkDone()">Já salvei (marcar como feito)</button>
+  <label>Lembrete de backup</label><select onchange="setS('bf',this.value)">${[[0,'Desligado'],[7,'Toda semana'],[14,'A cada 2 semanas'],[30,'Todo mês']].map(x=>`<option value="${x[0]}" ${db.s.bf===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select>
+  <p class="mu"><small>O arquivo guarda produtos, clientes, vendas, ajustes e o logotipo. No menu que abrir, escolha Google Drive, WhatsApp ou e-mail.</small></p></section>
+  <section class="card"><h2>Outras opções</h2>
+  <button class="btn wide" onclick="expBk()">Copiar texto do backup</button>
+  <textarea id="bk" rows="5" placeholder="O backup aparece aqui. Para restaurar, escolha um arquivo ou cole o texto aqui."></textarea>
+  <label class="btn" style="display:block;text-align:center;margin:0 0 8px"><input type="file" accept=".json,application/json,text/plain" hidden onchange="bkRead(this)">Escolher arquivo de backup</label>
+  <button id="bkb" class="btn wide" onclick="impBk()">Restaurar o backup acima</button></section>`;
 }
-function expBk(){const t=JSON.stringify(db);$('bk').value=t;$('bk').select();copyTxt(t,'Backup copiado')}
+function bkDone(){db.s.bl=Date.now();save();toast('Backup registrado');render()}
+function bkDownload(f){
+  const u=URL.createObjectURL(f),a=document.createElement('a');
+  a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+  toast('Se o arquivo não foi salvo, use "Copiar texto do backup". Depois toque em "Já salvei".');
+}
+async function bkShare(){
+  const f=new File([JSON.stringify(db)],'backup-loja-'+ld(Date.now())+'.json',{type:'application/json'});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Backup da loja'});bkDone();return}
+  }catch(e){if(e.name==='AbortError')return}
+  bkDownload(f);
+}
+function bkRead(inp){
+  const f=inp.files[0];inp.value='';if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{$('bk').value=r.result;toast('Arquivo carregado. Toque em "Restaurar o backup acima" para confirmar.')};
+  r.readAsText(f);
+}
+function expBk(){const t=JSON.stringify(db);$('bk').value=t;$('bk').select();copyTxt(t,'Backup copiado. Cole em um local seguro e toque em "Já salvei".')}
 function impBk(){
   let d;try{d=JSON.parse($('bk').value);if(!d.p||!d.m)throw 0}catch(e){return toast('Backup inválido')}
   if(gd!=='bk'){gd='bk';$('bkb').textContent='Toque de novo para substituir TODOS os dados atuais';return}
