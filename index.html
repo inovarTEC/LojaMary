@@ -110,6 +110,8 @@ function fixDb(){
   if(db.s.bl==null)db.s.bl=0;
   if(db.s.bkp==null)db.s.bkp=false;
   if(!db.lc||Array.isArray(db.lc))db.lc={};
+  if(!db.ph||Array.isArray(db.ph))db.ph={};
+  if(!Array.isArray(db.pr))db.pr=[];
   if(!db.s.lz)db.s.lz=80;
   if(!db.s.theme)db.s.theme='auto';
   ['sn','sa','st','sc','logo'].forEach(k=>{if(db.s[k]==null)db.s[k]=''});
@@ -228,6 +230,7 @@ function render(){
   $('app').innerHTML=tab==='out'||tab==='in'?viewMov(tab):tab==='prod'?viewProd():tab==='cat'?viewCat():tab==='cli'?viewCli():tab==='lst'?viewLst():tab==='avs'?viewAvs():tab==='pan'?viewPan():tab==='his'?viewHis():tab==='vnd'?viewVnd():tab==='ges'?viewGes():tab==='aj'?viewAj():viewBk();
   const n=avCount();$('bn').textContent=n;$('bell').style.display=n?'inline-block':'none';
   if(lg)lgDraw();
+  if(lcs&&lcs.k==='rec')lcVar();
   renderHead();
   uiSave();
   const f=$('q');if(f&&matchMedia('(pointer:fine)').matches)f.focus();
@@ -286,7 +289,7 @@ function undo(){
   const m=db.m[db.m.length-1];if(!m)return;
   if(m.s&&db.a.some(a=>a.sale===m.s&&a.pd))return toast('Há parcela paga desta venda. Não dá para desfazer.');
   const ids=m.s?db.m.filter(x=>x.s===m.s):[m];
-  ids.forEach(x=>{const p=db.p[x.c];if(p)p.stock+=x.ty==='out'?x.q:-x.q});
+  ids.forEach(x=>{const p=db.p[x.c];if(p)p.stock+=x.ty==='out'?x.q:-x.q;if(x.ty==='in'){const h=db.ph[x.c];if(h)h.pop();db.pr=db.pr.filter(y=>y.c!==x.c)}});
   db.m=db.m.filter(x=>!ids.includes(x));
   if(m.s){db.v=db.v.filter(v=>v.id!==m.s);db.a=db.a.filter(a=>a.sale!==m.s)}
   save();toast('Movimentação desfeita');render();
@@ -310,6 +313,7 @@ function viewProd(){
     <div><label>Avisar quando chegar a</label><input id="pmin" type="number" value="${p.min}" inputmode="numeric"></div>
     <div><label>Estoque ideal (quanto quero ter)</label><input id="pmax" type="number" value="${p.max||0}" inputmode="numeric"></div></div>
     <p class="mu" style="margin:0 0 10px"><small>Exemplo: ideal 100 e aviso em 50. Ao chegar em 50, o app manda comprar 50.</small></p>
+    ${!n&&(db.ph[p.code]||[]).length?`<h3>Últimas compras</h3>${(db.ph[p.code]||[]).slice(-5).reverse().map(h=>`<div class="rl"><span>${fd(h.t)} · ${h.q} un.</span><span>${money(h.u)}</span></div>`).join('')}`:''}
     ${n?'':`<div class="row">${del2('p'+edit,'delProd',[])}</div>`}
     <div class="bar"><button class="btn pri" style="flex:1" onclick="saveProd()">Salvar</button><button class="btn" style="flex:1" onclick="go('prod')">Cancelar</button></div></section>`;
   }
@@ -330,7 +334,7 @@ function saveProd(){
   db.p[code]=mkProd({code:code,name:name,cat:$('pk').value.trim(),cost:parseFloat($('pcost').value)||0,price:parseFloat($('ppr').value)||0,stock:parseInt($('pst').value)||0,min:parseInt($('pmin').value)||0,max:parseInt($('pmax').value)||0,alt:alt,t:edit==='new'?Date.now():(db.p[code].t||0)});
   save();toast('Produto salvo');go('prod');
 }
-function delProd(){delete db.p[edit];save();go('prod')}
+function delProd(){delete db.p[edit];delete db.ph[edit];db.pr=db.pr.filter(x=>x.c!==edit);save();go('prod')}
 
 /* ---------- categorias ---------- */
 function viewCat(){
@@ -802,29 +806,32 @@ function recInfo(v){
     par:v.pay==='a'?db.a.filter(a=>a.sale===v.id).sort((a,b)=>a.i-b.i):[]};
 }
 function entrada(p,n,u){
-  const tot=p.stock*p.cost+n*u;p.stock+=n;
+  const oc=p.cost,tot=p.stock*p.cost+n*u;p.stock+=n;
   p.cost=Math.round((tot/p.stock)*10000)/10000;
   db.m.push({t:Date.now(),c:p.code,ty:'in',q:n,u:u});
+  db.ph[p.code]=(db.ph[p.code]||[]).concat({t:Date.now(),q:n,u:u}).slice(-20);
+  if(p.price>0&&oc>0&&u>oc+0.005)db.pr=db.pr.filter(x=>x.c!==p.code).concat({c:p.code,oc:oc,u:u,t:Date.now()});
 }
 function avisos(){
   const d=new Date(),ult=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(),fk=d.getFullYear()+'-'+(d.getMonth()+1);
   const tem=Object.keys(db.p).length>0||db.v.length>0;
-  return{cob:overdue().length+soon().length,rep:need().length,fim:d.getDate()>ult-3&&db.s.fm!==fk?fk:'',bk:db.s.bf>0&&tem&&Date.now()-db.s.bl>=db.s.bf*864e5};
+  return{cob:overdue().length+soon().length,rep:need().length,pr:db.pr.filter(x=>db.p[x.c]).length,fim:d.getDate()>ult-3&&db.s.fm!==fk?fk:'',bk:db.s.bf>0&&tem&&Date.now()-db.s.bl>=db.s.bf*864e5};
 }
-function avCount(){const a=avisos();return a.cob+a.rep+(a.fim?1:0)+(a.bk?1:0)}
+function avCount(){const a=avisos();return a.cob+a.rep+(a.pr?1:0)+(a.fim?1:0)+(a.bk?1:0)}
 function viewAvs(){
   const a=avisos();
   const rep=a.rep?`<section class="card"><h2>Repor estoque (${a.rep})</h2><p style="margin:0 0 10px">Investimento previsto: <b>${money(lcInfo().total)}</b></p><button class="btn pri wide" onclick="go('lst')">Abrir lista de compras</button></section>`:'';
+  const prc=a.pr?`<section class="card"><h2>Revisar preços de venda (${a.pr})</h2><p class="mu" style="margin:0 0 10px">O custo subiu em compras recentes e a margem caiu.</p><button class="btn pri wide" onclick="go('lst')">Ver sugestões de preço</button></section>`:'';
   const fim=a.fim?`<section class="card"><h2>Fechamento do mês</h2><p class="mu" style="margin:0 0 10px">Os últimos dias do mês chegaram. Confira o resultado e aproveite para fazer o backup.</p><div class="row"><button class="btn" style="flex:1" onclick="per='m';go('ges')">Ver resultado</button><button class="btn pri" style="flex:1" onclick="db.s.fm='${a.fim}';save();render()">Feito</button></div></section>`:'';
   const bk=a.bk?`<section class="card"><h2>Backup</h2><p class="mu" style="margin:0 0 10px">${db.s.bl?'Último backup: '+ft(db.s.bl)+'.':'Você ainda não fez backup.'} Seus dados ficam só neste aparelho.</p><button class="btn pri wide" onclick="go('bk')">Fazer backup agora</button></section>`:'';
-  return cobHTML()+rep+bk+fim||`<section class="card" style="text-align:center"><b>Tudo em dia</b><p class="mu" style="margin:4px 0 0"><small>Nenhum aviso pendente.</small></p></section>`;
+  return cobHTML()+rep+prc+bk+fim||`<section class="card" style="text-align:center"><b>Tudo em dia</b><p class="mu" style="margin:4px 0 0"><small>Nenhum aviso pendente.</small></p></section>`;
 }
 function lcInfo(){
   Object.keys(db.lc).forEach(c=>{const p=db.p[c];if(!p||(!db.lc[c].man&&p.stock>p.min))delete db.lc[c]});
   const rows=need().slice();
   Object.keys(db.lc).forEach(c=>{if(!rows.includes(db.p[c]))rows.push(db.p[c])});
   const it=rows.map(p=>{const e=db.lc[p.code]||{},q=e.q!=null?e.q:buy(p),u=e.u!=null?e.u:p.cost;return{p:p,q:q,u:u,ok:!!e.ok,man:!!e.man,line:q*u}}).sort((a,b)=>byName(a.p,b.p));
-  return{it:it,total:it.filter(i=>!i.ok).reduce((t,i)=>t+i.line,0),done:it.filter(i=>i.ok).reduce((t,i)=>t+i.line,0)};
+  return{it:it,total:it.filter(i=>!i.ok).reduce((t,i)=>t+i.line,0),done:it.filter(i=>i.ok).reduce((t,i)=>t+i.line,0),ref:it.filter(i=>i.ok).reduce((t,i)=>t+i.q*i.p.cost,0)};
 }
 function lcSet(c,k,v){
   const e=db.lc[c]||(db.lc[c]={man:false,q:null,u:null,ok:false});
@@ -851,6 +858,31 @@ function lcRow(i){
   <div class="rl"><small>Estoque ${i.p.stock}${i.p.max?' · ideal '+i.p.max:''}${i.q?'':' · <span class="bad">defina a quantidade</span>'}</small><b>${money(i.line)}</b></div>
   ${i.man?`<div class="np"><button class="btn del" style="margin-top:6px" data-c="${c}" onclick="lcDel(this.dataset.c)">Remover da lista</button></div>`:''}</div>`;
 }
+const pct=v=>(Math.round(v*10)/10).toString().replace('.',',')+'%';
+function lastPaid(p){const h=db.ph[p.code];return h&&h.length?h[h.length-1]:null}
+function lcVar(){
+  const e=$('r_v');if(!e||!lcs)return;
+  const p=db.p[lcs.c],l=lastPaid(p),r=l?l.u:p.cost,u=parseFloat($('r_u').value)||0;
+  if(!r||!u){e.textContent='';return}
+  const d=(u-r)/r*100;
+  e.className=d>0.5?'bad':d<-0.5?'ok':'mu';
+  e.textContent=Math.abs(d)<0.5?'Mesmo preço da última compra':(d>0?'↑ ':'↓ ')+pct(Math.abs(d))+(d>0?' acima':' abaixo')+' do '+(l?'último preço pago':'custo atual')+' ('+money(r)+')';
+}
+function prRow(x){
+  const p=db.p[x.c];if(!p)return '';
+  const m0=(p.price-x.oc)/p.price*100,m1=(p.price-x.u)/p.price*100,sug=m0>0&&m0<100?Math.ceil(x.u/(1-m0/100)*10)/10:0;
+  return `<div class="item"><b>${esc(p.name)}</b>
+  <div class="rl"><small>Custo ${money(x.oc)} → ${money(x.u)} (+${pct((x.u/x.oc-1)*100)})</small></div>
+  <div class="rl"><small>Venda ${money(p.price)} · margem ${pct(m0)} → <b class="bad">${pct(m1)}</b></small></div>
+  <div class="row" style="margin-top:6px">${sug>p.price?`<button class="btn pri" style="flex:1" data-c="${esc(p.code)}" data-p="${sug}" onclick="prApply(this.dataset.c,this.dataset.p)">Aplicar ${money(sug)}</button>`:''}<button class="btn" style="flex:1" data-c="${esc(p.code)}" onclick="prKeep(this.dataset.c)">Manter</button></div></div>`;
+}
+function prCard(){
+  db.pr=db.pr.filter(x=>db.p[x.c]);
+  if(!db.pr.length)return '';
+  return `<section class="card np" style="border-left:4px solid #f59e0b"><h2>Revisar preços de venda (${db.pr.length})</h2><p class="mu" style="margin:0 0 8px"><small>O custo subiu nesta compra. Veja a margem e atualize o preço de venda se quiser.</small></p>${db.pr.map(prRow).join('')}</section>`;
+}
+function prApply(c,v){db.p[c].price=parseFloat(v);db.pr=db.pr.filter(x=>x.c!==c);save();toast('Preço de venda atualizado');render()}
+function prKeep(c){db.pr=db.pr.filter(x=>x.c!==c);save();render()}
 function lcRec(c){
   const p=db.p[c],i=lcInfo().it.find(x=>x.p===p);
   lcs={k:'rec',c:c,q:i&&i.q>0?i.q:Math.max(buy(p),1),u:i?i.u:p.cost};
@@ -885,8 +917,9 @@ function lcCard(){
   const cancel='<button class="btn" style="flex:1" onclick="lcs=null;render()">Cancelar</button>';
   if(lcs.k==='rec'){
     const p=db.p[lcs.c];
-    return `<section class="card np" style="border-left:4px solid var(--ac)"><h2>${esc(p.name)}</h2><p class="mu" style="margin:0 0 8px"><small>Estoque atual: ${p.stock} · Custo atual: ${money(p.cost)}</small></p>
-    <div class="grid"><div><label>Quantidade comprada</label><input id="r_q" type="number" min="1" inputmode="numeric" value="${lcs.q}"></div><div><label>Preço de compra (un.)</label><input id="r_u" type="number" min="0" step="0.01" inputmode="decimal" value="${Math.round(lcs.u*100)/100}"></div></div>
+    return `<section class="card np" style="border-left:4px solid var(--ac)"><h2>${esc(p.name)}</h2><p class="mu" style="margin:0 0 8px"><small>Estoque atual: ${p.stock} · Custo atual: ${money(p.cost)}${(l=>l?' · Última compra: '+money(l.u)+' em '+fd(l.t):'')(lastPaid(p))}</small></p>
+    <div class="grid"><div><label>Quantidade comprada</label><input id="r_q" type="number" min="1" inputmode="numeric" value="${lcs.q}"></div><div><label>Preço de compra (un.)</label><input id="r_u" type="number" min="0" step="0.01" inputmode="decimal" value="${Math.round(lcs.u*100)/100}" oninput="lcVar()"></div></div>
+    <div id="r_v" style="margin:6px 0 8px;font-size:13px"></div>
     <div class="row"><button class="btn pri" style="flex:1" onclick="lcRecOk()">Confirmar</button>${cancel}</div></section>`;
   }
   if(lcs.k==='ask')return `<section class="card np" style="border-left:4px solid #f59e0b"><h2>Código não cadastrado</h2><p class="mu" style="margin:0 0 10px">${esc(lcs.code)}</p>
@@ -908,8 +941,9 @@ function lcCard(){
 function viewLst(){
   const L=lcInfo(),k=lq.trim().toLowerCase();
   const res=k?Object.values(db.p).filter(p=>!L.it.some(i=>i.p===p)&&(p.name+' '+p.code).toLowerCase().includes(k)).sort(byName).slice(0,6):[];
-  return `${lcCard()}<section class="card"><h2>Lista de compras (${L.it.length})</h2>
+  return `${prCard()}${lcCard()}<section class="card"><h2>Lista de compras (${L.it.length})</h2>
   <div class="grid"><div class="kpi"><small>Investimento previsto</small><b>${money(L.total)}</b></div><div class="kpi"><small>Já comprado</small><b>${money(L.done)}</b></div></div>
+  ${L.done>0?`<p class="mu" style="margin:8px 0 0"><small>Comprados: real ${money(L.done)} · previsto ${money(L.ref)} · <b class="${tone(L.ref-L.done)}">${L.done>=L.ref?'+':'−'}${money(Math.abs(L.done-L.ref))}</b></small></p>`:''}
   <div class="np"><button class="btn pri wide" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:14px;margin-top:10px" onclick="openCam(lcScan)">${ico('camera',22)} Escanear produto comprado</button><input placeholder="Adicionar produto à lista" value="${esc(lq)}" onchange="lq=this.value;render()">
   ${res.map(p=>`<button class="item" data-c="${esc(p.code)}" onclick="lcAdd(this.dataset.c)">+ ${esc(p.name)} <small>· estoque ${p.stock}</small></button>`).join('')}</div>
   ${L.it.map(lcRow).join('')||'<p class="mu">Nada para repor. Adicione produtos pela busca acima.</p>'}
